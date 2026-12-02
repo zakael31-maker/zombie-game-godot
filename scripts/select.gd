@@ -8,6 +8,7 @@ const MINT := Color("#bde397")
 
 var race_buttons: Array[Button] = []
 var cards: Array[Button] = []
+var member_indices: Array[int] = []
 var deck: HBoxContainer
 var launch: Button
 var race := 0
@@ -76,8 +77,8 @@ func show_race(index: int) -> void:
 		deck.remove_child(child)
 		child.queue_free()
 	cards.clear()
-	for slot in 4:
-		var member_index := race * 4 + slot
+	member_indices = Roster.members_of(race)
+	for member_index in member_indices:
 		var member := Roster.get_member(member_index)
 		var card := make_button("", Vector2(0, 188))
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -97,7 +98,7 @@ func show_race(index: int) -> void:
 		add_card_label(card, name_label, 105)
 		var attributes := make_label("Speed %d   Power %d\nHealth %d" % [member.speed, member.power, member.hp], 16, Color("#c1d2be"))
 		add_card_label(card, attributes, 138)
-	select_member(selected if (selected >> 2) == race else race * 4)
+	select_member(selected if selected in member_indices else member_indices[0])
 
 func place_portrait(card: Button, portrait: Node2D) -> void:
 	portrait.position = Vector2(card.size.x * 0.5, 92)
@@ -111,7 +112,7 @@ func add_card_label(card: Button, label: Label, top: float) -> void:
 func select_member(index: int) -> void:
 	selected = index
 	for slot in cards.size():
-		mark(cards[slot], race * 4 + slot == selected)
+		mark(cards[slot], member_indices[slot] == selected)
 	launch.text = "Explore as %s  ›" % Roster.get_member(selected).name
 	mark(launch, true)
 

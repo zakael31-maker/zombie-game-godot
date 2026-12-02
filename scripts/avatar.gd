@@ -30,7 +30,10 @@ func present(action: StringName, direction: Vector2, delta: float) -> void:
 			heading = signf(direction.x)
 	var clip := Sheets.key(action, facing)
 	if sprite.sprite_frames and not sprite.sprite_frames.has_animation(clip):
-		clip = Sheets.key(&"idle", facing)
+		if action == &"run":
+			clip = Sheets.key(&"walk", facing)
+		if not sprite.sprite_frames.has_animation(clip):
+			clip = Sheets.key(&"idle", facing)
 	using_sheet = sprite.sprite_frames != null and sprite.sprite_frames.has_animation(clip)
 	sprite.visible = using_sheet
 	if using_sheet:
