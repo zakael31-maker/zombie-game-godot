@@ -1,7 +1,9 @@
 extends Control
 
 const Regions = preload("res://scripts/world_regions.gd")
+const Log = preload("res://scripts/travel_log.gd")
 var player: Node2D
+var explored := PackedByteArray()
 
 func _process(_delta: float) -> void:
 	queue_redraw()
@@ -28,6 +30,15 @@ func _draw() -> void:
 		draw_rect(Rect2(center - radius, radius * 2), Color("#729d90"))
 	for house: Vector2 in Regions.HOUSES:
 		draw_rect(Rect2(project_point(house, area) - Vector2.ONE, Vector2(3, 3)), Color("#d6a692"))
-	var marker := project_point(player.position, area)
+	for y in Log.GRID.y:
+		for x in Log.GRID.x:
+			var index := y * Log.GRID.x + x
+			if index >= explored.size() or explored[index] != 0:
+				continue
+			var start := Vector2(x, y) * Log.CELL
+			var end := (start + Vector2.ONE * Log.CELL).min(Regions.BOUNDS.size)
+			var left_top := project_point(start, area)
+			draw_rect(Rect2(left_top, project_point(end, area) - left_top), Color("#172724b0"))
+	var marker := project_point(player.save_position() if player.inside else player.position, area)
 	draw_circle(marker, 5, Color("#132823"), true, -1, true)
 	draw_circle(marker, 3, Color("#f4e0a1"), true, -1, true)

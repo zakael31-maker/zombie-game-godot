@@ -1,7 +1,10 @@
 extends Control
 
 signal exit_requested
+signal journal_opened
+signal save_requested
 
+const Inhabitant = preload("res://scripts/inhabitant.gd")
 const Regions = preload("res://scripts/world_regions.gd")
 const Roster = preload("res://scripts/roster.gd")
 const Joystick = preload("res://scripts/joystick.gd")
@@ -25,6 +28,9 @@ var minimap: Control
 var actions: Dictionary = {}
 var encounter_message: Label
 var companion_count := 0
+var clock := ""
+var journal: Panel
+var journal_text: RichTextLabel
 
 func _ready() -> void:
 	safe = Control.new()
@@ -36,6 +42,7 @@ func _ready() -> void:
 	build_status()
 	build_navigation()
 	build_actions()
+	build_journal()
 	var message_frame := make_panel(safe, Vector2(0.5, 1), Rect2(-165, -88, 330, 62))
 	encounter_message = make_label(message_frame, Vector2.ZERO, Rect2(10, 4, 310, 54), 14)
 	encounter_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -135,7 +142,9 @@ func update_stats() -> void:
 	health_text.text = "HP  %d / %d" % [player.health, player.max_health]
 	health_bar.max_value = player.max_health
 	health_bar.value = player.health
-	attributes.text = "PWR %d   SPD %.0f   Allies %d/%d" % [player.power, player.movement_speed(), companion_count, 2 + floori(player.power / 4.0)]
+	attributes.text = "PWR %d   SPD %.0f   Allies %d/%d" % [player.power, player.movement_speed(), companion_count, player.companion_limit()]
+	actions[&"rest"].text = ["Rest", "Sit", "Prone", "Lie"][player.rest_pose]
+	actions[&"crawl"].text = ["Crawl", "Bat", "Wolf"][player.member.race]
 	for action: StringName in [&"run", &"crawl", &"rest"]:
 		var active: bool = player.mode == action
 		var button: Button = actions[action]
@@ -143,7 +152,59 @@ func update_stats() -> void:
 
 func _process(_delta: float) -> void:
 	if is_instance_valid(player):
-		region.text = Regions.area_name(player.position)
+		region.text = ("Cottage" if player.inside else Regions.area_name(player.position)) + "  " + clock
+
+func set_clock(value: String) -> void:
+	clock = value
+
+func build_journal() -> void:
+	var journal_button := make_button("Journal", false)
+	safe.add_child(journal_button)
+	place(journal_button, Vector2(0.5, 0), Rect2(-69, 70, 138, 40))
+	journal_button.pressed.connect(toggle_journal)
+	journal = make_panel(self, Vector2(0.5, 0.5), Rect2(-220, -173, 440, 346))
+	journal.mouse_filter = Control.MOUSE_FILTER_STOP
+	var title := make_label(journal, Vector2.ZERO, Rect2(20, 12, 344, 28), 22)
+	title.text = "Wanderer's Journal"
+	journal_text = RichTextLabel.new()
+	journal_text.add_theme_color_override("default_color", INK)
+	journal_text.add_theme_font_size_override("normal_font_size", 16)
+	journal.add_child(journal_text)
+	place(journal_text, Vector2.ZERO, Rect2(20, 52, 400, 226))
+	var close := make_button("Close", false)
+	journal.add_child(close)
+	place(close, Vector2.ZERO, Rect2(349, 11, 72, 35))
+	close.pressed.connect(journal.hide)
+	for entry: Array in [[&"fetch", "Fetch prey", 20], [&"release", "Release last", 157], [&"save", "Save", 294]]:
+		var button := make_button(entry[1], false)
+		journal.add_child(button)
+		place(button, Vector2.ZERO, Rect2(entry[2], 290, 126, 38))
+		if entry[0] == &"save":
+			button.pressed.connect(func() -> void: save_requested.emit())
+		else:
+			button.pressed.connect(send_action.bind(entry[0]))
+	journal.hide()
+
+func toggle_journal() -> void:
+	journal.visible = not journal.visible
+	if journal.visible:
+		journal_opened.emit()
+
+func update_journal(eaten: Dictionary, traits: Array, seen: Dictionary, allies: Array) -> void:
+	var names := PackedStringArray()
+	for ally in allies:
+		names.append(ally.title)
+	var traits_text := ", ".join(PackedStringArray(traits)) if not traits.is_empty() else "None yet"
+	var rows := PackedStringArray()
+	rows.append("Companions: " + (", ".join(names) if not names.is_empty() else "None yet"))
+	rows.append("Traits: " + traits_text.capitalize())
+	rows.append("Field guide · %d / %d discovered" % [seen.size(), Inhabitant.DATA.size()])
+	for kind: StringName in Inhabitant.DATA:
+		if seen.get(kind, false) or eaten.has(kind):
+			rows.append("%s   ·   %d eaten" % [Inhabitant.DATA[kind][0], eaten.get(kind, 0)])
+	var content := "\n".join(rows)
+	if journal_text.text != content:
+		journal_text.text = content
 
 func set_encounter_message(message: String) -> void:
 	if encounter_message.text == message and not message.is_empty():

@@ -1,10 +1,15 @@
 extends CharacterBody2D
 
 signal stats_changed
+signal fainted
 signal knocked_out
-signal counter_hit(source_name: String)
+signal landing_blocked
+signal counter_hit(source: CharacterBody2D)
 signal action_requested(action: StringName)
 
+const Growth = preload("res://scripts/growth.gd")
+const Regions = preload("res://scripts/world_regions.gd")
+const Roster = preload("res://scripts/roster.gd")
 const WALK_SCALE := 2.6
 const ACCELERATION := 1800.0
 const BRAKING := 2600.0
@@ -23,6 +28,17 @@ var one_shot: StringName = &""
 var action_time := 0.0
 var hurt_cooldown := 0.0
 var recovery_time := 0.0
+var since_hit := 4.0
+var faint_time := 0.0
+var last_grounded := Vector2.ZERO
+var pending_mode: StringName = &""
+var rest_pose := 0
+var inside := false
+var riding := false
+var bed_rest := false
+var outdoor_position := Vector2.ZERO
+var eaten: Dictionary = {}
+var traits: Array[StringName] = []
 @onready var avatar = $Avatar
 
 func _ready() -> void:
@@ -39,7 +55,105 @@ func set_stats(new_health: int, new_max_health: int, new_power: int, new_base_sp
 	base_speed = new_base_speed
 	stats_changed.emit()
 
+func snapshot() -> Dictionary:
+	return {
+		"id": member.id, "speed": base_speed, "power": power,
+		"health": max_health if faint_time > 0.0 else health,
+		"position": save_position(), "eaten": eaten,
+	}
+
+func save_position() -> Vector2:
+	if faint_time > 0.0:
+		return Regions.SPAWN
+	if inside:
+		return outdoor_position
+	return last_grounded if form() == &"bat" else position
+
+func set_riding(mounted: bool) -> void:
+	riding = mounted
+	mode = &"walk"
+	rest_pose = 0
+	stats_changed.emit()
+
+func start_bed_rest() -> void:
+	mode = &"rest"
+	rest_pose = 3
+	bed_rest = true
+	stats_changed.emit()
+
+func restore_progress(state: Dictionary) -> void:
+	var previous := Roster.by_id(str(state.get("id", member.id)))
+	var old_speed: Variant = state.get("speed", previous.speed)
+	var old_power: Variant = state.get("power", previous.power)
+	var old_health: Variant = state.get("health", previous.hp)
+	if old_speed is float or old_speed is int:
+		if is_finite(float(old_speed)):
+			base_speed = clampf(float(old_speed) + member.speed - previous.speed, 20.0, 140.0)
+	if old_power is int:
+		power = clampi(old_power, 1, 10000) + int(member.power) - int(previous.power)
+		power = maxi(1, power)
+	var old_max := int(previous.hp) - floori(previous.power / 3.0)
+	old_max += floori(clampi(int(old_power) if old_power is int else int(previous.power), 1, 10000) / 3.0)
+	var ratio := float(old_health) / old_max if old_health is int else 1.0
+	max_health = health_limit()
+	health = clampi(roundi(clampf(ratio, 0.0, 1.0) * max_health), 1, max_health)
+	var progress: Variant = state.get("eaten")
+	if progress is Dictionary:
+		for kind in Growth.MEALS:
+			var amount: Variant = progress.get(kind, 0)
+			if amount is int and amount > 0:
+				eaten[kind] = mini(amount, 100000)
+	traits = Growth.unlocked_traits(eaten)
+	avatar.traits = traits
+	stats_changed.emit()
+
+func health_limit() -> int:
+	return int(member.hp) - floori(member.power / 3.0) + floori(power / 3.0)
+
+func eat_creature(kind: StringName) -> String:
+	var meal: Array = Growth.MEALS[kind]
+	var previous_speed := base_speed
+	var previous_max := max_health
+	eaten[kind] = int(eaten.get(kind, 0)) + 1
+	power += int(meal[1])
+	var limit := health_limit()
+	set_stats(health + (2 if member.race == 1 else 0), limit, power, minf(140.0, base_speed + 1.0 + meal[0]))
+	var updated := Growth.unlocked_traits(eaten)
+	var result := "+%.0f Speed · +%d Power · +%d max HP" % [base_speed - previous_speed, meal[1], limit - previous_max]
+	for feature: StringName in updated:
+		if feature not in traits:
+			result += " · New feature: %s" % String(feature).capitalize()
+	traits = updated
+	avatar.traits = traits
+	return result
+
+func companion_limit() -> int:
+	return Growth.cap(power)
+
+func form() -> StringName:
+	if mode == &"crawl":
+		if member.race == 1:
+			return &"bat"
+		if member.race == 2:
+			return &"wolf"
+	return &""
+
+func land_at(point: Vector2) -> void:
+	position = point
+	last_grounded = point
+	mode = &"walk"
+	rest_pose = 0
+	bed_rest = false
+	pending_mode = &""
+	collision_mask = 5
+	stats_changed.emit()
+
 func movement_speed() -> float:
+	if riding:
+		return (base_speed + 55.0) * (1.6 if mode == &"run" else 1.0)
+	match form():
+		&"bat": return base_speed * 1.2
+		&"wolf": return (base_speed + 55.0) * 1.6 * 1.15
 	match mode:
 		&"run": return base_speed * RUN_MULTIPLIER
 		&"crawl": return base_speed * CRAWL_MULTIPLIER
@@ -47,11 +161,30 @@ func movement_speed() -> float:
 	return base_speed
 
 func request_action(action: StringName) -> void:
+	if faint_time > 0.0:
+		return
+	if form() == &"bat" and action in [&"rest", &"run", &"crawl"]:
+		pending_mode = action
+		return
+	perform_action(action)
+
+func perform_action(action: StringName) -> void:
+	if riding and action in [&"crawl", &"rest"]:
+		return
 	match action:
-		&"talk":
+		&"talk", &"fetch", &"release":
 			action_requested.emit(action)
-		&"run", &"crawl", &"rest":
+		&"rest":
+			bed_rest = false
+			rest_pose = (rest_pose + 1) % 4 if mode == &"rest" else 1
+			mode = &"walk" if rest_pose == 0 else &"rest"
+			stats_changed.emit()
+		&"run", &"crawl":
+			if inside and action == &"crawl" and member.race != 0:
+				return
+			bed_rest = false
 			mode = &"walk" if mode == action else action
+			rest_pose = 0
 			stats_changed.emit()
 		&"attack", &"bite", &"eat":
 			if action_time > 0.0:
@@ -65,28 +198,57 @@ func face_target(point: Vector2) -> void:
 	avatar.present(one_shot, position.direction_to(point), 0.0)
 
 func has_clear_route(point: Vector2) -> bool:
-	var ray := PhysicsRayQueryParameters2D.create(position, point, 1, [get_rid()])
+	var ray := PhysicsRayQueryParameters2D.create(position, point, 5, [get_rid()])
 	return get_world_2d().direct_space_state.intersect_ray(ray).is_empty()
 
 func try_receive_counter(source: CharacterBody2D) -> bool:
-	if hurt_cooldown > 0.0 or not has_clear_route(source.position):
+	if faint_time > 0.0 or hurt_cooldown > 0.0 or not has_clear_route(source.position):
 		return false
 	hurt_cooldown = 0.9
+	since_hit = 0.0
 	recovery_time = 0.0
 	set_stats(health - 2, max_health, power, base_speed)
 	if health == 0:
 		action_time = 0.0
-		knocked_out.emit()
+		faint_time = 4.0
+		velocity = Vector2.ZERO
+		fainted.emit()
 	else:
-		counter_hit.emit(source.title)
+		counter_hit.emit(source)
 	return true
 
 func _physics_process(delta: float) -> void:
+	if faint_time > 0.0:
+		faint_time = maxf(0.0, faint_time - delta)
+		avatar.form = &""
+		avatar.rest_pose = 3
+		avatar.present(&"rest", Vector2.ZERO, delta)
+		if faint_time == 0.0:
+			knocked_out.emit()
+		return
+	if pending_mode != &"":
+		var next := pending_mode
+		pending_mode = &""
+		collision_mask = 5
+		if not test_move(transform, Vector2.ZERO, null, 0.08, true):
+			perform_action(next)
+		else:
+			landing_blocked.emit()
+	avatar.form = form()
+	avatar.mounted = riding
+	avatar.rest_pose = rest_pose
+	collision_mask = 1 if form() == &"bat" else 5
+	if form() != &"bat":
+		last_grounded = position
 	hurt_cooldown = maxf(0.0, hurt_cooldown - delta)
-	if mode == &"rest" and health < max_health and hurt_cooldown == 0.0:
-		recovery_time += delta
+	since_hit += delta
+	if health < max_health and since_hit >= 4.0:
+		var bonus := 5.0 if rest_pose == 3 else (3.0 if rest_pose > 0 else 1.0)
+		if inside:
+			bonus *= 3.0 if bed_rest else 2.0
+		recovery_time += delta * 0.4 * bonus
 		if recovery_time >= 1.0:
-			recovery_time = 0.0
+			recovery_time -= 1.0
 			set_stats(health + 1, max_health, power, base_speed)
 	else:
 		recovery_time = 0.0
@@ -100,6 +262,8 @@ func _physics_process(delta: float) -> void:
 		return
 	if movement != Vector2.ZERO and mode == &"rest":
 		mode = &"walk"
+		rest_pose = 0
+		bed_rest = false
 		stats_changed.emit()
 	var top_speed := movement_speed() * WALK_SCALE
 	var response := BRAKING if movement.is_zero_approx() else ACCELERATION

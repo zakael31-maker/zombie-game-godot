@@ -1,5 +1,6 @@
 extends CharacterBody2D
 
+const HorseArt = preload("res://scripts/horse_art.gd")
 const ART := preload("res://art/characters/inhabitants.png")
 const ART_ORDER := [&"hare", &"deer", &"fox", &"frog", &"boar", &"sheep", &"mira", &"oren", &"elara", &"rowan"]
 const CELL := 96
@@ -7,6 +8,7 @@ const CELL := 96
 static var textures: Dictionary = {}
 
 const DATA := {
+	&"horse": ["Horse", 10, 42.0, ""],
 	&"hare": ["Hare", 4, 57.0, ""],
 	&"deer": ["Deer", 7, 64.0, ""],
 	&"fox": ["Fox", 6, 65.0, ""],
@@ -20,12 +22,19 @@ const DATA := {
 }
 const INK := Color("#322d31")
 
+var spawn_index := -1
+var ridden := false
+var task: CharacterBody2D
+var carrier: CharacterBody2D
+var fetching := false
+var task_seconds := 0.0
+
 var kind: StringName
 var player: CharacterBody2D
 var home: Vector2
 var title: String
 var dialogue: String
-var health: int
+var health: float
 var max_health: int
 var speed: float
 var texture: AtlasTexture
@@ -53,16 +62,16 @@ func configure(species: StringName, at: Vector2, actor: CharacterBody2D, seed_va
 	health = max_health
 	speed = profile[2]
 	dialogue = profile[3]
-	if not textures.has(kind):
+	if kind != &"horse" and not textures.has(kind):
 		var index := ART_ORDER.find(kind)
 		var atlas := AtlasTexture.new()
 		atlas.atlas = ART
 		atlas.region = Rect2(Vector2(index % 5, floori(index / 5.0)) * CELL, Vector2.ONE * CELL)
 		atlas.filter_clip = true
 		textures[kind] = atlas
-	texture = textures[kind]
+	texture = textures.get(kind)
 	collision_layer = 2
-	collision_mask = 1
+	collision_mask = 5
 	motion_mode = MOTION_MODE_FLOATING
 	var feet := CollisionShape2D.new()
 	var circle := CircleShape2D.new()
@@ -73,8 +82,8 @@ func configure(species: StringName, at: Vector2, actor: CharacterBody2D, seed_va
 func is_resident() -> bool:
 	return not dialogue.is_empty()
 
-func receive_hit(amount: int) -> void:
-	health = maxi(0, health - amount)
+func receive_hit(amount: float) -> void:
+	health = maxf(0.0, health - amount)
 	alert = true
 	subdued = health == 0
 	if subdued:
@@ -88,8 +97,52 @@ func recruit(slot: int) -> void:
 	health = max_health
 	queue_redraw()
 
+func assign_task(target: CharacterBody2D, fetch: bool) -> void:
+	task = target
+	fetching = fetch
+	task_seconds = 12.0
+
+func cancel_task() -> void:
+	if is_instance_valid(task) and task.carrier == self:
+		task.carrier = null
+	task = null
+	task_seconds = 0.0
+
+func task_goal(delta: float) -> Vector2:
+	task_seconds -= delta
+	if not is_instance_valid(task) or task_seconds <= 0.0 or task.ally_slot >= 0:
+		cancel_task()
+		return position
+	if task.carrier == self:
+		if position.distance_to(player.position) < 42.0:
+			cancel_task()
+			return position
+		return player.position
+	if task.subdued:
+		cancel_task()
+		return position
+	if position.distance_to(task.position) < 21.0 and has_route_to(task.position):
+		if fetching and not is_instance_valid(task.carrier):
+			task.receive_hit(task.health)
+			task.carrier = self
+		elif not fetching and retaliation <= 0.0:
+			task.receive_hit(1)
+			retaliation = 0.75
+		return position
+	return task.position
+
+func has_route_to(point: Vector2) -> bool:
+	return get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(position, point, 5)).is_empty()
+
 func _physics_process(delta: float) -> void:
-	if not is_instance_valid(player) or subdued:
+	if ridden:
+		position = player.position
+		return
+	if is_instance_valid(carrier):
+		position = carrier.position
+		queue_redraw()
+		return
+	if not is_instance_valid(player) or player.inside or subdued:
 		return
 	var distance := position.distance_to(player.position)
 	if ally_slot == -1 and distance > 920.0:
@@ -98,7 +151,10 @@ func _physics_process(delta: float) -> void:
 	decision_timer -= delta
 	var direction := Vector2.ZERO
 	var pace := speed
-	if ally_slot >= 0:
+	if ally_slot >= 0 and is_instance_valid(task):
+		direction = position.direction_to(task_goal(delta))
+		pace = maxf(110.0, speed * 1.8)
+	elif ally_slot >= 0:
 		var heading: Vector2 = Vector2.DOWN.rotated(player.avatar.facing * PI / 4.0)
 		var distance_back := 42.0 + 17.0 * floorf(ally_slot / 2.0)
 		var side := -1.0 if ally_slot % 2 == 0 else 1.0
@@ -140,14 +196,19 @@ func _physics_process(delta: float) -> void:
 	queue_redraw()
 
 func _draw() -> void:
+	if ridden:
+		return
 	var bob := -roundf(absf(sin(stride)) * 2.0)
 	draw_set_transform(Vector2(0, 2), 0, Vector2(1.0, 0.35))
 	draw_circle(Vector2.ZERO, 12.0, Color("#18282791"))
 	if marked:
 		draw_arc(Vector2.ZERO, 14.0, 0.0, TAU, 24, Color("#efce8a"), 1.4, true)
 	draw_set_transform(Vector2(0, bob + (6.0 if subdued else 0.0)), 0, Vector2(facing, 0.71 if subdued else 1.0))
-	var tint := Color("#bad4a9") if ally_slot >= 0 else Color.WHITE
-	draw_texture_rect(texture, Rect2(-24, -44, 48, 48), false, tint)
+	var tint: Color = [Color("#bad4a9"), Color("#c8aedf"), Color("#c2d4e0")][player.member.race] if ally_slot >= 0 else Color.WHITE
+	if kind == &"horse":
+		HorseArt.draw_on(self, stride)
+	else:
+		draw_texture_rect(texture, Rect2(-24, -44, 48, 48), false, tint)
 	draw_set_transform(Vector2.ZERO)
 	if ally_slot >= 0 or subdued:
 		draw_circle(Vector2(0, -45 if is_resident() else -30), 3.0, Color("#b3dd96") if ally_slot >= 0 else Color("#f6d597"))

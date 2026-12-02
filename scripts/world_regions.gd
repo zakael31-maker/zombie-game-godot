@@ -41,6 +41,7 @@ const HABITATS := [
 	[&"deer", Vector2(3170, 1550)], [&"fox", Vector2(3150, 1390)], [&"rowan", Vector2(2810, 1510)],
 	[&"boar", Vector2(2200, 550)], [&"boar", Vector2(2455, 475)], [&"fox", Vector2(2620, 565)],
 	[&"deer", Vector2(2805, 500)], [&"hare", Vector2(3030, 590)], [&"boar", Vector2(3280, 580)],
+	[&"horse", Vector2(2140, 1560)], [&"horse", Vector2(2580, 1480)],
 ]
 
 static func area_index(point: Vector2) -> int:

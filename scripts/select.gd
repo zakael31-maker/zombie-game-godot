@@ -1,6 +1,7 @@
 extends Control
 
 const Roster = preload("res://scripts/roster.gd")
+const SaveData = preload("res://scripts/run_save.gd")
 const Avatar = preload("res://scenes/avatar.tscn")
 const World = preload("res://scenes/world.tscn")
 const INK := Color("#e8f1dc")
@@ -13,6 +14,7 @@ var deck: HBoxContainer
 var launch: Button
 var race := 0
 var selected := 0
+var saved: Dictionary
 
 func _ready() -> void:
 	var frame := CenterContainer.new()
@@ -40,6 +42,13 @@ func _ready() -> void:
 	launch.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	launch.pressed.connect(enter_world)
 	layout.add_child(launch)
+	saved = SaveData.load_run()
+	if not saved.is_empty():
+		var previous := Roster.by_id(str(saved.player.get("id", "")))
+		var resume := make_button("Continue as %s" % previous.name, Vector2(350, 48))
+		resume.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		layout.add_child(resume)
+		resume.pressed.connect(func() -> void: _open_world.call_deferred(previous))
 	show_race(0)
 
 func make_label(value: String, font_size: int, color: Color) -> Label:
@@ -113,19 +122,21 @@ func select_member(index: int) -> void:
 	selected = index
 	for slot in cards.size():
 		mark(cards[slot], member_indices[slot] == selected)
-	launch.text = "Explore as %s  ›" % Roster.get_member(selected).name
+	launch.text = ("Explore as %s  ›" if saved.is_empty() else "Continue as %s  ›") % Roster.get_member(selected).name
 	mark(launch, true)
 
 func enter_world() -> void:
 	# Defer swapping scenes because a button is still dispatching its signal.
-	call_deferred("_open_world")
+	_open_world.call_deferred(Roster.get_member(selected))
 
-func _open_world() -> void:
+func _open_world(profile: Dictionary) -> void:
 	if not is_inside_tree():
 		return
 	var tree := get_tree()
 	var world := World.instantiate()
-	world.member = Roster.get_member(selected)
+	world.member = profile
+	world.restore = saved
+	world.persist = true
 	tree.root.add_child(world)
 	tree.current_scene = world
 	tree.root.remove_child(self)

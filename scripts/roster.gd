@@ -18,6 +18,12 @@ const MEMBERS := [
 	["lilith", "Lilith", 62, 2, 10, "c49dbb", 1],
 ]
 
+static func by_id(id: String) -> Dictionary:
+	for index in MEMBERS.size():
+		if MEMBERS[index][0] == id:
+			return get_member(index)
+	return get_member(0)
+
 static func members_of(race: int) -> Array[int]:
 	var indices: Array[int] = []
 	for index in MEMBERS.size():

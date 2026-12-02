@@ -59,7 +59,7 @@ func build_ground() -> void:
 			elif not water and water_start != -1:
 				var width := (x - water_start) * TILE_SIZE.x
 				var edge := Vector2(water_start, y) * Vector2(TILE_SIZE)
-				add_box(edge + Vector2(width * 0.5, TILE_SIZE.y * 0.5), Vector2(width, TILE_SIZE.y))
+				add_box(edge + Vector2(width * 0.5, TILE_SIZE.y * 0.5), Vector2(width, TILE_SIZE.y), true)
 				water_start = -1
 			if x == grid.x:
 				break
@@ -99,7 +99,7 @@ func place_props() -> void:
 			solid_positions.append(point)
 			var circle := CircleShape2D.new()
 			circle.radius = 15.0 if kind == 0 else 18.0
-			add_obstacle(point - Vector2(0, 4), circle)
+			add_obstacle(point - Vector2(0, 4), circle, kind == 0)
 
 func near_road(point: Vector2, distance: float) -> bool:
 	for road: Array in Regions.ROADS:
@@ -117,14 +117,15 @@ func add_prop(column: int, at: Vector2) -> void:
 	prop.offset = -PROP_FOOT
 	props.add_child(prop)
 
-func add_box(at: Vector2, dimensions: Vector2) -> void:
+func add_box(at: Vector2, dimensions: Vector2, fly_over := false) -> void:
 	var shape := RectangleShape2D.new()
 	shape.size = dimensions
-	add_obstacle(at, shape)
+	add_obstacle(at, shape, fly_over)
 
-func add_obstacle(at: Vector2, shape: Shape2D) -> void:
+func add_obstacle(at: Vector2, shape: Shape2D, fly_over := false) -> void:
 	var body := StaticBody2D.new()
 	body.position = at
+	body.collision_layer = 4 if fly_over else 1
 	var collider := CollisionShape2D.new()
 	collider.shape = shape
 	body.add_child(collider)

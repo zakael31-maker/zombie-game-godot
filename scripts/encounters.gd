@@ -12,29 +12,116 @@ var allies: Array[CharacterBody2D] = []
 var nearby: CharacterBody2D
 var feedback_time := 0.0
 var pending_actions: Array[StringName] = []
+var respawns: Dictionary = {}
+var seen: Dictionary = {}
+var door_handler: Callable
+var door_hint: Callable
+var mount: CharacterBody2D
 
-func populate(actor: CharacterBody2D, overlay: Control) -> void:
+func populate(actor: CharacterBody2D, overlay: Control, state: Dictionary = {}) -> void:
 	player = actor
 	hud = overlay
 	y_sort_enabled = true
+	var stored_respawns: Variant = state.get("respawns")
+	var companions: Variant = state.get("allies", [])
+	var discovery: Variant = state.get("seen")
+	if discovery is Dictionary:
+		for kind in Inhabitant.DATA:
+			if discovery.get(kind) == true:
+				seen[kind] = true
 	for index in Regions.HABITATS.size():
-		var spawn: Array = Regions.HABITATS[index]
-		var inhabitant := Inhabitant.new()
-		inhabitant.configure(spawn[0], spawn[1], player, 500 + index * 53)
-		add_child(inhabitant)
-		population.append(inhabitant)
+		var remaining: Variant = stored_respawns.get(index) if stored_respawns is Dictionary else null
+		if (remaining is float or remaining is int) and is_finite(float(remaining)) and remaining > 0:
+			respawns[index] = minf(45.0, float(remaining))
+		else:
+			spawn_at(index)
+	if companions is Array:
+		for index in companions:
+			for inhabitant in population:
+				if inhabitant.spawn_index == index and inhabitant.ally_slot < 0 and inhabitant.kind != &"horse":
+					inhabitant.position = player.position
+					inhabitant.recruit(allies.size())
+					allies.append(inhabitant)
+					break
+	var mount_id: Variant = state.get("mount", -1)
+	for inhabitant in population:
+		if inhabitant.kind == &"horse" and inhabitant.spawn_index == mount_id:
+			mount_horse(inhabitant)
+			break
+	hud.set_companion_count(allies.size())
 	player.action_requested.connect(pending_actions.append)
 	player.knocked_out.connect(recover_player)
-	player.counter_hit.connect(func(source_name: String) -> void: notify("%s struck back · −2 HP" % source_name))
+	player.fainted.connect(func() -> void: notify("You fainted · waking up shortly.", 4.0))
+	player.counter_hit.connect(assist_player)
+	player.landing_blocked.connect(func() -> void: notify("Find clear ground before landing."))
 	notify("Follow the lantern road east to find the village.", 4.5)
+
+func spawn_at(index: int) -> void:
+	var spawn: Array = Regions.HABITATS[index]
+	var inhabitant := Inhabitant.new()
+	inhabitant.spawn_index = index
+	inhabitant.configure(spawn[0], spawn[1], player, 500 + index * 53)
+	add_child(inhabitant)
+	population.append(inhabitant)
+
+func snapshot() -> Dictionary:
+	return {"allies": allies.map(func(actor): return actor.spawn_index), "respawns": respawns, "seen": seen, "mount": mount.spawn_index if is_instance_valid(mount) else -1}
+
+func assist_player(source: CharacterBody2D) -> void:
+	notify("%s struck back · −2 HP" % source.title)
+	for ally in allies:
+		if not is_instance_valid(ally.task):
+			ally.assign_task(source, false)
+
+func fetch_prey() -> void:
+	var assigned := 0
+	for ally in allies:
+		if is_instance_valid(ally.task):
+			continue
+		var target: CharacterBody2D
+		var range_squared := 330.0 * 330.0
+		for candidate in population:
+			if candidate.is_resident() or candidate.kind in [&"boar", &"horse"] or candidate.ally_slot >= 0 or candidate.subdued:
+				continue
+			if allies.any(func(friend): return friend.task == candidate):
+				continue
+			var distance := player.position.distance_squared_to(candidate.position)
+			if distance < range_squared:
+				target = candidate
+				range_squared = distance
+		if target:
+			ally.assign_task(target, true)
+			assigned += 1
+	notify("%d companion(s) sent to fetch prey." % assigned if assigned > 0 else "No free companion or nearby prey.")
+
+func release_ally() -> void:
+	if allies.is_empty():
+		notify("There are no companions to release.")
+		return
+	var ally: CharacterBody2D = allies.pop_back()
+	ally.cancel_task()
+	ally.ally_slot = -1
+	ally.queue_redraw()
+	hud.set_companion_count(allies.size())
+	notify("%s is free again." % ally.title)
 
 func _physics_process(delta: float) -> void:
 	if not is_instance_valid(player):
 		return
+	for index: int in respawns.keys():
+		var remaining := float(respawns[index]) - delta
+		if remaining <= 0.0 and player.position.distance_to(Regions.HABITATS[index][1]) > 200.0:
+			respawns.erase(index)
+			spawn_at(index)
+		else:
+			respawns[index] = maxf(0.01, remaining)
+	for inhabitant in population:
+		if player.position.distance_squared_to(inhabitant.position) < 160.0 * 160.0:
+			seen[inhabitant.kind] = true
 	for action in pending_actions:
 		resolve_action(action)
 	pending_actions.clear()
-	var target := closest(TALK_REACH, false)
+	var target := closest(TALK_REACH, false, true)
 	if target != nearby:
 		if is_instance_valid(nearby):
 			nearby.marked = false
@@ -45,23 +132,27 @@ func _physics_process(delta: float) -> void:
 			nearby.queue_redraw()
 	feedback_time = maxf(0.0, feedback_time - delta)
 	if feedback_time <= 0.0:
-		var hint := ""
-		if nearby:
+		var hint: String = door_hint.call() if door_hint.is_valid() else ""
+		if nearby and hint.is_empty():
 			if nearby.subdued:
 				hint = "%s is dazed · Bite to recruit or Eat to grow" % nearby.title
+			elif nearby.kind == &"horse":
+				hint = "Horse · Talk to mount"
 			elif nearby.is_resident():
 				hint = "%s · Talk" % nearby.title
 			elif player.position.distance_squared_to(nearby.position) > REACH * REACH:
 				hint = "%s · Move closer" % nearby.title
 			else:
-				hint = "%s · %d HP" % [nearby.title, nearby.health]
+				hint = "%s · %.1f HP" % [nearby.title, nearby.health]
 		hud.set_encounter_message(hint)
 
-func closest(distance: float, residents_only: bool) -> CharacterBody2D:
+func closest(distance: float, residents_only: bool, include_horse := false) -> CharacterBody2D:
 	var best: CharacterBody2D
 	var best_range := distance * distance
 	for inhabitant in population:
-		if inhabitant.ally_slot >= 0 or (residents_only and (not inhabitant.is_resident() or inhabitant.subdued)):
+		if inhabitant.kind == &"horse" and (not include_horse or inhabitant.ridden):
+			continue
+		if inhabitant.ally_slot >= 0 or is_instance_valid(inhabitant.carrier) or (residents_only and (not inhabitant.is_resident() or inhabitant.subdued)):
 			continue
 		var near_distance := player.position.distance_squared_to(inhabitant.position)
 		if near_distance < best_range and player.has_clear_route(inhabitant.position):
@@ -69,8 +160,48 @@ func closest(distance: float, residents_only: bool) -> CharacterBody2D:
 			best_range = near_distance
 	return best
 
+func mount_horse(horse: CharacterBody2D) -> void:
+	mount = horse
+	mount.ridden = true
+	mount.position = player.position
+	mount.queue_redraw()
+	player.set_riding(true)
+
+func dismount_horse() -> void:
+	if not is_instance_valid(mount):
+		return
+	mount.ridden = false
+	mount.home = mount.position
+	mount.goal = mount.position
+	mount.queue_redraw()
+	mount = null
+	player.set_riding(false)
+
 func resolve_action(action: StringName) -> void:
+	if action == &"talk" and is_instance_valid(mount):
+		dismount_horse()
+		notify("Dismounted.")
+		return
+	if action == &"talk" and door_handler.is_valid() and door_handler.call():
+		return
+	if player.inside:
+		notify("The cottage is a safe place to rest.")
+		return
+	if action == &"fetch":
+		fetch_prey()
+		return
+	if action == &"release":
+		release_ally()
+		return
 	if action == &"talk":
+		var candidate := closest(54.0, false, true)
+		if candidate and candidate.kind == &"horse":
+			if player.form() != &"":
+				notify("Return to your usual form before riding.")
+				return
+			mount_horse(candidate)
+			notify("Mounted · Talk to dismount; Run to gallop.")
+			return
 		var resident := closest(TALK_REACH, true)
 		if resident:
 			notify("%s: %s" % [resident.title, resident.dialogue], 5.0)
@@ -82,21 +213,15 @@ func resolve_action(action: StringName) -> void:
 		notify("Move closer to a target.")
 		return
 	player.face_target(target.position)
+	if not target.subdued:
+		target.receive_hit(1.0 + player.power * 0.15)
+		notify("%s is dazed · Bite or Eat" % target.title if target.subdued else "%s · %.1f HP left" % [target.title, target.health])
+		return
 	match action:
 		&"attack":
-			if target.subdued:
-				notify("%s is already dazed." % target.title)
-				return
-			target.receive_hit(2 + player.power)
-			if target.subdued:
-				notify("%s is dazed · Bite or Eat" % target.title)
-			else:
-				notify("%s · %d HP left" % [target.title, target.health])
+			notify("%s is already dazed." % target.title)
 		&"bite":
-			if not target.subdued:
-				notify("Attack first to daze %s." % target.title)
-				return
-			var limit := 2 + floori(player.power / 4.0)
+			var limit: int = player.companion_limit()
 			if allies.size() >= limit:
 				notify("Companions full · %d / %d" % [allies.size(), limit])
 				return
@@ -105,24 +230,22 @@ func resolve_action(action: StringName) -> void:
 			hud.set_companion_count(allies.size())
 			notify("%s joined you · %d / %d" % [target.title, allies.size(), limit])
 		&"eat":
-			if not target.subdued:
-				notify("Attack first to daze %s." % target.title)
-				return
 			population.erase(target)
 			if nearby == target:
 				nearby = null
 			target.queue_free()
-			var gained_health: int = player.max_health + 1
-			player.set_stats(player.health + 3, gained_health, player.power + 1, minf(140.0, player.base_speed + 1.0))
-			notify("Grew stronger · +1 Power, +1 Speed, +1 max HP")
+			respawns[target.spawn_index] = 45.0
+			notify(player.eat_creature(target.kind), 4.0)
 
 func recover_player() -> void:
-	player.position = Regions.SPAWN
+	dismount_horse()
+	player.land_at(Regions.SPAWN)
 	player.velocity = Vector2.ZERO
 	player.get_node("Camera2D").reset_smoothing()
 	player.set_stats(player.max_health, player.max_health, player.power, player.base_speed)
 	for inhabitant in population:
 		inhabitant.alert = false
+		inhabitant.cancel_task()
 	notify("You woke up safely in Fernwood.", 4.5)
 
 func notify(message: String, seconds := 2.8) -> void:

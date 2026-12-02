@@ -2,14 +2,26 @@ extends Node2D
 
 const TrailMap = preload("res://scripts/trail_map.gd")
 const Encounters = preload("res://scripts/encounters.gd")
+const SaveData = preload("res://scripts/run_save.gd")
+const Cottage = preload("res://scripts/cottage.gd")
+const Log = preload("res://scripts/travel_log.gd")
+const Regions = preload("res://scripts/world_regions.gd")
 const Player = preload("res://scenes/player.tscn")
 const Roster = preload("res://scripts/roster.gd")
 const KEY_ACTIONS := {
 	&"preview_attack": &"attack", &"preview_bite": &"bite", &"preview_run": &"run",
 	&"preview_crawl": &"crawl", &"preview_rest": &"rest",
-	&"eat": &"eat", &"talk": &"talk",
+	&"eat": &"eat", &"talk": &"talk", &"fetch": &"fetch", &"release": &"release",
 }
 
+var persist := false
+var restore: Dictionary
+var logbook := Log.new()
+var lighting := CanvasModulate.new()
+var save_timer := 5.0
+var validate_position := false
+var interior: Node2D
+var door_return := Vector2.ZERO
 var member := Roster.get_member(0)
 var player: CharacterBody2D
 var encounters: Node2D
@@ -28,20 +40,143 @@ func _ready() -> void:
 	camera.limit_right = int(TrailMap.BOUNDS.end.x)
 	camera.limit_bottom = int(TrailMap.BOUNDS.end.y)
 	add_child(player)
+	if not restore.is_empty():
+		player.restore_progress(restore.player)
+		var location: Variant = restore.player.get("position")
+		if location is Vector2 and location.is_finite() and Regions.BOUNDS.grow(-12.0).has_point(location):
+			player.position = location
+			validate_position = true
+	player.last_grounded = player.position
 	camera.reset_smoothing()
 	hud.bind_player(player)
 	hud.exit_requested.connect(return_to_select)
 	encounters = Encounters.new()
 	encounters.name = "Encounters"
 	add_child(encounters)
-	encounters.populate(player, hud)
+	var residents: Variant = restore.get("encounters", {})
+	encounters.populate(player, hud, residents if residents is Dictionary else {})
+	encounters.door_handler = use_door
+	encounters.door_hint = door_prompt
+	logbook.restore(restore)
+	logbook.reveal(player.position)
+	hud.minimap.explored = logbook.explored
+	add_child(lighting)
+	hud.journal_opened.connect(update_journal)
+	hud.save_requested.connect(save_progress.bind(true))
+	update_clock()
+
+func _physics_process(delta: float) -> void:
+	if validate_position:
+		validate_position = false
+		if player.test_move(player.transform, Vector2.ZERO, null, 0.08, true):
+			player.position = Regions.SPAWN
+			player.last_grounded = player.position
+			player.get_node("Camera2D").reset_smoothing()
+	if hud.journal.visible:
+		update_journal()
+	logbook.time = fposmod(logbook.time + delta, Log.DAY)
+	if not player.inside and logbook.reveal(player.position):
+		hud.minimap.explored = logbook.explored
+	update_clock()
+	save_timer -= delta
+	if save_timer <= 0.0:
+		save_timer = 5.0
+		save_progress()
+
+func update_clock() -> void:
+	lighting.color = Color.WHITE if player.inside else Color.WHITE.lerp(Color("#9295c6"), logbook.night())
+	hud.set_clock(logbook.stamp())
+
+func door_prompt() -> String:
+	if player.riding:
+		return "Mounted · Talk to dismount"
+	if player.inside:
+		if player.position.distance_to(Cottage.ORIGIN + Cottage.DOOR) < 54.0:
+			return "Cottage door · Talk to leave"
+		if player.position.distance_to(Cottage.ORIGIN + Cottage.BED) < 66.0:
+			return "Bed · Talk to rest"
+		return ""
+	for house: Vector2 in Regions.HOUSES:
+		if player.position.distance_to(house + Vector2(0, 26)) <= 47.0:
+			return "Cottage door · Talk to enter"
+	return ""
+
+func use_door() -> bool:
+	if player.inside:
+		if player.position.distance_to(Cottage.ORIGIN + Cottage.DOOR) < 54.0:
+			player.inside = false
+			player.land_at(door_return)
+			set_camera_limits(Regions.BOUNDS)
+			interior.queue_free()
+			encounters.notify("Back outdoors.")
+		elif player.position.distance_to(Cottage.ORIGIN + Cottage.BED) < 66.0:
+			player.start_bed_rest()
+			encounters.notify("Resting in a bed speeds up recovery.")
+		else:
+			encounters.notify("F: use the door or rest in the bed when nearby.")
+		return true
+	for house: Vector2 in Regions.HOUSES:
+		if player.position.distance_to(house + Vector2(0, 26)) > 47.0:
+			continue
+		if player.form() != &"":
+			encounters.notify("Return to your usual form to enter.")
+			return true
+		door_return = house + Vector2(0, 29)
+		interior = Cottage.new()
+		interior.z_index = -1
+		add_child(interior)
+		player.inside = true
+		player.outdoor_position = door_return
+		player.land_at(Cottage.ORIGIN + Cottage.DOOR - Vector2(0, 44))
+		set_camera_limits(Rect2(Cottage.ORIGIN, Cottage.ROOM.size))
+		encounters.notify("Safe indoors · F at the bed to rest or at the door to leave.", 5.0)
+		return true
+	return false
+
+func set_camera_limits(bounds: Rect2) -> void:
+	var camera: Camera2D = player.get_node("Camera2D")
+	camera.limit_left = roundi(bounds.position.x)
+	camera.limit_top = roundi(bounds.position.y)
+	camera.limit_right = roundi(bounds.end.x)
+	camera.limit_bottom = roundi(bounds.end.y)
+	camera.reset_smoothing()
+
+func update_journal() -> void:
+	hud.update_journal(player.eaten, player.traits, encounters.seen, encounters.allies)
+
+func save_progress(show_status := false) -> void:
+	if not persist or not is_instance_valid(encounters):
+		return
+	var result := SaveData.store_run({
+		"player": player.snapshot(), "encounters": encounters.snapshot(),
+		"clock": logbook.time, "explored": logbook.explored,
+	})
+	if result != OK:
+		push_warning("Save failed: %s" % error_string(result))
+		encounters.notify("Could not save progress.")
+	elif show_status:
+		encounters.notify("Progress saved.")
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
+		save_progress()
 
 func return_to_select() -> void:
+	save_progress()
 	get_tree().change_scene_to_file("res://scenes/select.tscn")
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
-		return_to_select()
+		if hud.journal.visible:
+			hud.toggle_journal()
+		else:
+			return_to_select()
+		return
+	if event.is_action_pressed("journal"):
+		hud.toggle_journal()
+		return
+	if event.is_action_pressed("save_game"):
+		save_progress(true)
 		return
 	for key: StringName in KEY_ACTIONS:
 		if event.is_action_pressed(key):
