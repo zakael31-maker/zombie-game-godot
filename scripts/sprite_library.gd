@@ -1,0 +1,52 @@
+extends RefCounted
+## Loads shared directional animations from the art contract in ART_SPEC.md.
+
+const CELL := Vector2i(64, 64)
+const DIRECTIONS := [&"s", &"sw", &"w", &"nw", &"n", &"ne", &"e", &"se"]
+const CLIPS := {
+	&"idle": [4, 5.0, true],
+	&"walk": [6, 10.0, true],
+	&"run": [8, 14.0, true],
+	&"crawl": [6, 8.0, true],
+	&"attack": [6, 12.0, false],
+	&"eat": [6, 10.0, false],
+	&"rest": [4, 4.0, true],
+}
+
+static var cache: Dictionary = {}
+
+static func get_frames(character_id: String) -> SpriteFrames:
+	if cache.has(character_id):
+		return cache[character_id]
+	var frames := SpriteFrames.new()
+	frames.remove_animation(&"default")
+	for action: StringName in CLIPS:
+		var path := "res://art/characters/%s/%s.png" % [character_id, action]
+		if not ResourceLoader.exists(path, "Texture2D"):
+			continue
+		var sheet := load(path) as Texture2D
+		var clip: Array = CLIPS[action]
+		var count: int = clip[0]
+		var expected := Vector2i(CELL.x * count, CELL.y * DIRECTIONS.size())
+		if not sheet or Vector2i(sheet.get_size()) != expected:
+			push_warning("%s must be %s pixels" % [path, expected])
+			continue
+		for row in DIRECTIONS.size():
+			var animation := key(action, row)
+			frames.add_animation(animation)
+			frames.set_animation_speed(animation, clip[1])
+			frames.set_animation_loop(animation, clip[2])
+			for column in count:
+				var frame := AtlasTexture.new()
+				frame.atlas = sheet
+				frame.region = Rect2(Vector2i(column, row) * CELL, CELL)
+				frame.filter_clip = true
+				frames.add_frame(animation, frame)
+	cache[character_id] = frames
+	return frames
+
+static func key(action: StringName, direction: int) -> StringName:
+	return StringName("%s_%s" % [action, DIRECTIONS[direction]])
+
+static func facing_from_vector(vector: Vector2) -> int:
+	return posmod(roundi(Vector2.DOWN.angle_to(vector) / (PI / 4.0)), DIRECTIONS.size())

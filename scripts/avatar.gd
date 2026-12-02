@@ -1,41 +1,54 @@
 extends Node2D
-## Placeholder art. Assign SpriteFrames to the child to replace it.
-## Supported animations are idle and walk, authored facing right.
+
+const Sheets = preload("res://scripts/sprite_library.gd")
 
 var member: Dictionary
 var heading := 1.0
 var stride := 0.0
+var facing := 0
 var walking := false
+var using_sheet := false
 @onready var sprite: AnimatedSprite2D = $AnimatedSprite2D
 
 func _ready() -> void:
-	update_motion(Vector2.ZERO, 0.0)
+	load_member_art()
 
 func configure(profile: Dictionary) -> void:
 	member = profile
+	if is_node_ready():
+		load_member_art()
+
+func load_member_art() -> void:
+	if not member.is_empty():
+		sprite.sprite_frames = Sheets.get_frames(member.id)
+	present(&"idle", Vector2.ZERO, 0.0)
+
+func present(action: StringName, direction: Vector2, delta: float) -> void:
+	if direction.length_squared() > 0.001:
+		facing = Sheets.facing_from_vector(direction)
+		if absf(direction.x) > 0.001:
+			heading = signf(direction.x)
+	var clip := Sheets.key(action, facing)
+	if sprite.sprite_frames and not sprite.sprite_frames.has_animation(clip):
+		clip = Sheets.key(&"idle", facing)
+	using_sheet = sprite.sprite_frames != null and sprite.sprite_frames.has_animation(clip)
+	sprite.visible = using_sheet
+	if using_sheet:
+		if sprite.animation != clip or (not sprite.is_playing() and sprite.frame == 0):
+			sprite.play(clip)
+	else:
+		walking = action in [&"walk", &"crawl", &"run"]
+		stride = stride + delta * 15.0 if walking else 0.0
 	queue_redraw()
 
-func update_motion(motion: Vector2, delta: float) -> void:
-	walking = motion.length_squared() > 1.0
-	if absf(motion.x) > 1.0:
-		heading = signf(motion.x)
-	if sprite.sprite_frames:
-		sprite.flip_h = heading < 0.0
-		var animation := &"walk" if walking else &"idle"
-		if sprite.sprite_frames.has_animation(animation) and sprite.animation != animation:
-			sprite.play(animation)
-		elif sprite.sprite_frames.has_animation(animation) and not sprite.is_playing():
-			sprite.play(animation)
-	stride = stride + delta * 15.0 if walking else 0.0
-	queue_redraw()
+func restart_clip() -> void:
+	sprite.stop()
 
 func _draw() -> void:
-	if member.is_empty():
+	if member.is_empty() or using_sheet:
 		return
 	draw_set_transform(Vector2(0, 4), 0, Vector2(1.0, 0.43))
 	draw_circle(Vector2.ZERO, 16, Color("#263b36a0"), true, -1, true)
-	if sprite.sprite_frames:
-		return
 	var color: Color = member.color
 	var ink := Color("#27343b")
 	var bob := -absf(sin(stride)) * 4.0

@@ -18,6 +18,12 @@ move_up={"deadzone":0.2,"events":[Object(InputEventKey,"physical_keycode":87), O
 move_right={"deadzone":0.2,"events":[Object(InputEventKey,"physical_keycode":68), Object(InputEventKey,"physical_keycode":4194321)]}
 move_down={"deadzone":0.2,"events":[Object(InputEventKey,"physical_keycode":83), Object(InputEventKey,"physical_keycode":4194322)]}
 
+preview_attack={"deadzone":0.2,"events":[Object(InputEventKey,"physical_keycode":74)]}
+preview_bite={"deadzone":0.2,"events":[Object(InputEventKey,"physical_keycode":75)]}
+preview_run={"deadzone":0.2,"events":[Object(InputEventKey,"physical_keycode":76)]}
+preview_crawl={"deadzone":0.2,"events":[Object(InputEventKey,"physical_keycode":67)]}
+preview_rest={"deadzone":0.2,"events":[Object(InputEventKey,"physical_keycode":82)]}
+
 [input_devices]
 pointing/emulate_mouse_from_touch=true
 pointing/emulate_touch_from_mouse=false
@@ -25,5 +31,5 @@ pointing/emulate_touch_from_mouse=false
 [rendering]
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
-textures/default_filters/use_nearest_mipmap_filter=false
+textures/canvas_textures/default_texture_filter=0
 environment/defaults/default_clear_color=Color(0.0745, 0.1176, 0.1255, 1)

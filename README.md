@@ -1,12 +1,12 @@
 # Little Nightkin
 
-Android 가로 화면용 Godot 4 성장 RPG의 첫 번째 플레이 가능 빌드입니다. 게임 UI는 영어이며 플레이스홀더 캐릭터와 탐험 맵은 이 프로젝트용으로 제작했습니다.
+Android 가로 화면용 Godot 4 성장 RPG의 2단계 탐험 프로토타입입니다. 게임 UI는 영어이며 플레이스홀더 캐릭터와 탐험 맵은 이 프로젝트용으로 제작했습니다.
 
 ## 실행
 
 1. Godot 4.7.2에서 `project.godot`을 가져온 뒤 **F5**로 프로젝트를 실행합니다.
 2. Zombie, Vampire, Werewolf 중 종족을 고르고 캐릭터 카드 4개 중 하나를 선택합니다.
-3. **Explore as …**를 눌러 탐험을 시작합니다. PC에서는 **WASD** 또는 **방향키**, 모바일에서는 왼쪽 아래 조이스틱으로 움직입니다.
+3. **Explore as …**를 눌러 탐험을 시작합니다. PC에서는 **WASD** 또는 **방향키**, 모바일에서는 왼쪽 아래 조이스틱으로 움직입니다. PC 액션 키는 **J** 공격, **K** 물기, **L** 달리기, **C** 기어가기, **R** 휴식입니다. 모바일에서는 HUD 버튼을 사용합니다. Sprout에서 7가지 방향별 PNG 애니메이션을 볼 수 있습니다.
 4. 숲에서 오솔길을 따라 동쪽으로 가면 마을에 도착합니다. **Characters** 버튼으로 선택 화면에 돌아갈 수 있습니다.
 
 ## Android 디버그 빌드
@@ -20,8 +20,8 @@ Godot 버전과 일치하는 Export Templates를 설치합니다. Godot의 **Edi
 ## 프로젝트 구성
 
 - `scenes/select.tscn`에서 종족과 캐릭터를 고릅니다. `scripts/roster.gd`에서 캐릭터 데이터와 시작 능력치를 관리합니다.
-- `scenes/world.tscn`에는 숲·연못·마을, 경계와 장애물 충돌, 플레이어 추적 카메라가 있습니다.
-- `scenes/player.tscn`의 물리 이동과 `scenes/avatar.tscn`의 외형을 분리했습니다. 아바타의 `AnimatedSprite2D`에 오른쪽을 향한 `idle`·`walk` 애니메이션을 지정하면 도형 캐릭터를 교체할 수 있습니다. 메뉴 카드도 같은 아바타 씬을 사용합니다.
+- `scenes/world.tscn`에는 TileMapLayer 바닥, Y-sort 오브젝트, 별도 충돌, 플레이어 추적 카메라와 모바일 HUD가 있습니다.
+- `scenes/player.tscn`의 이동·능력치 데이터와 `scenes/avatar.tscn`의 외형을 분리했습니다. 스프라이트 교체 규격은 [ART_SPEC.md](ART_SPEC.md)에 있습니다. 플레이어는 액션 요청과 능력치 변경 신호를 내보내므로 이후 전투와 성장 로직을 연결할 수 있습니다.
 
 ## 참고 JavaScript 구현에서 확인한 규칙
 
@@ -33,4 +33,4 @@ Godot 버전과 일치하는 Export Templates를 설치합니다. Godot의 **Edi
 
 ## 남은 작업
 
-달리기·기어가기·휴식과 종족별 변신, 동물·사람 AI와 전투, 먹기·성장, 감염 및 동료 행동, 지역 확장, Godot `user://` 저장과 불러오기, 최종 그래픽·애니메이션, Android 실기기 검증 및 Google Play 출시 준비가 남아 있습니다.
+종족별 변신과 휴식 중 체력 회복, 동물·사람 AI와 전투 판정, 먹기·성장, 감염 및 동료 행동, 지역 확장, Godot `user://` 저장과 불러오기, 최종 그래픽·애니메이션, Android 실기기 검증 및 Google Play 출시 준비가 남아 있습니다.

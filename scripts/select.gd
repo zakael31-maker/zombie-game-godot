@@ -88,7 +88,7 @@ func show_race(index: int) -> void:
 		var portrait_center := Node2D.new()
 		card.add_child(portrait_center)
 		var portrait := Avatar.instantiate()
-		portrait.scale = Vector2(2.5, 2.5)
+		portrait.scale = Vector2(1.6, 1.6)
 		portrait.configure(member)
 		portrait_center.add_child(portrait)
 		card.resized.connect(place_portrait.bind(card, portrait_center))
@@ -100,7 +100,7 @@ func show_race(index: int) -> void:
 	select_member(selected if (selected >> 2) == race else race * 4)
 
 func place_portrait(card: Button, portrait: Node2D) -> void:
-	portrait.position = Vector2(card.size.x * 0.5, 82)
+	portrait.position = Vector2(card.size.x * 0.5, 92)
 
 func add_card_label(card: Button, label: Label, top: float) -> void:
 	card.add_child(label)

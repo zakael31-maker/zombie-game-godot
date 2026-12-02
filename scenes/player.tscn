@@ -14,7 +14,6 @@ script = ExtResource("1")
 shape = SubResource("feet")
 
 [node name="Avatar" parent="." instance=ExtResource("2")]
-scale = Vector2(1.35, 1.35)
 
 [node name="Camera2D" type="Camera2D" parent="."]
 position_smoothing_enabled = true
