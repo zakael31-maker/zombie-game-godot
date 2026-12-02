@@ -1,6 +1,8 @@
 extends CharacterBody2D
 
 signal stats_changed
+signal knocked_out
+signal counter_hit(source_name: String)
 signal action_requested(action: StringName)
 
 const WALK_SCALE := 2.6
@@ -19,6 +21,8 @@ var base_speed: float
 var mode: StringName = &"walk"
 var one_shot: StringName = &""
 var action_time := 0.0
+var hurt_cooldown := 0.0
+var recovery_time := 0.0
 @onready var avatar = $Avatar
 
 func _ready() -> void:
@@ -44,6 +48,8 @@ func movement_speed() -> float:
 
 func request_action(action: StringName) -> void:
 	match action:
+		&"talk":
+			action_requested.emit(action)
 		&"run", &"crawl", &"rest":
 			mode = &"walk" if mode == action else action
 			stats_changed.emit()
@@ -55,7 +61,35 @@ func request_action(action: StringName) -> void:
 			avatar.restart_clip()
 			action_requested.emit(action)
 
+func face_target(point: Vector2) -> void:
+	avatar.present(one_shot, position.direction_to(point), 0.0)
+
+func has_clear_route(point: Vector2) -> bool:
+	var ray := PhysicsRayQueryParameters2D.create(position, point, 1, [get_rid()])
+	return get_world_2d().direct_space_state.intersect_ray(ray).is_empty()
+
+func try_receive_counter(source: CharacterBody2D) -> bool:
+	if hurt_cooldown > 0.0 or not has_clear_route(source.position):
+		return false
+	hurt_cooldown = 0.9
+	recovery_time = 0.0
+	set_stats(health - 2, max_health, power, base_speed)
+	if health == 0:
+		action_time = 0.0
+		knocked_out.emit()
+	else:
+		counter_hit.emit(source.title)
+	return true
+
 func _physics_process(delta: float) -> void:
+	hurt_cooldown = maxf(0.0, hurt_cooldown - delta)
+	if mode == &"rest" and health < max_health and hurt_cooldown == 0.0:
+		recovery_time += delta
+		if recovery_time >= 1.0:
+			recovery_time = 0.0
+			set_stats(health + 1, max_health, power, base_speed)
+	else:
+		recovery_time = 0.0
 	var keys := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	var movement: Vector2 = stick.direction if stick.direction != Vector2.ZERO else keys
 	if action_time > 0.0:

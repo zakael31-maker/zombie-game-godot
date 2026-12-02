@@ -1,15 +1,18 @@
 extends Node2D
 
 const TrailMap = preload("res://scripts/trail_map.gd")
+const Encounters = preload("res://scripts/encounters.gd")
 const Player = preload("res://scenes/player.tscn")
 const Roster = preload("res://scripts/roster.gd")
 const KEY_ACTIONS := {
 	&"preview_attack": &"attack", &"preview_bite": &"bite", &"preview_run": &"run",
 	&"preview_crawl": &"crawl", &"preview_rest": &"rest",
+	&"eat": &"eat", &"talk": &"talk",
 }
 
 var member := Roster.get_member(0)
 var player: CharacterBody2D
+var encounters: Node2D
 @onready var hud = $Hud/Overlay
 
 func _ready() -> void:
@@ -28,6 +31,10 @@ func _ready() -> void:
 	camera.reset_smoothing()
 	hud.bind_player(player)
 	hud.exit_requested.connect(return_to_select)
+	encounters = Encounters.new()
+	encounters.name = "Encounters"
+	add_child(encounters)
+	encounters.populate(player, hud)
 
 func return_to_select() -> void:
 	get_tree().change_scene_to_file("res://scenes/select.tscn")

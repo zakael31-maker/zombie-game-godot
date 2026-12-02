@@ -2,17 +2,14 @@ extends Node2D
 
 const GROUND := preload("res://art/terrain/fernwood/ground.png")
 const PROPS := preload("res://art/terrain/fernwood/props.png")
-const BOUNDS := Rect2(0, 0, 1920, 1120)
-const SPAWN := Vector2(470, 555)
-const POND := Vector2(786, 785)
+const Regions = preload("res://scripts/world_regions.gd")
+const BOUNDS := Regions.BOUNDS
+const SPAWN := Regions.SPAWN
 const TILE_SIZE := Vector2i(32, 32)
 const PROP_SIZE := Vector2i(128, 128)
 const PROP_FOOT := Vector2(64, 108)
-const PATH := [
-	Vector2(-40, 565), Vector2(470, 555), Vector2(720, 494),
-	Vector2(980, 542), Vector2(1260, 615), Vector2(1490, 537), Vector2(1960, 558),
-]
-const HOUSES := [Vector2(1380, 436), Vector2(1591, 449), Vector2(1478, 795)]
+
+var prop_textures: Array[AtlasTexture] = []
 
 @onready var ground: TileMapLayer = $Ground
 @onready var props: Node2D = $Props
@@ -20,6 +17,12 @@ const HOUSES := [Vector2(1380, 436), Vector2(1591, 449), Vector2(1478, 795)]
 
 func _ready() -> void:
 	build_ground()
+	for column in 5:
+		var region := AtlasTexture.new()
+		region.atlas = PROPS
+		region.region = Rect2(Vector2(column * PROP_SIZE.x, 0), PROP_SIZE)
+		region.filter_clip = true
+		prop_textures.append(region)
 	place_props()
 	var w := BOUNDS.size.x
 	var h := BOUNDS.size.y
@@ -35,7 +38,11 @@ func build_ground() -> void:
 	atlas.texture = GROUND
 	atlas.texture_region_size = TILE_SIZE
 	for index in 8:
-		atlas.create_tile(Vector2i(index, 0))
+		var tile := Vector2i(index, 0)
+		atlas.create_tile(tile)
+		for area in Regions.AREAS.size():
+			var variant := atlas.create_alternative_tile(tile)
+			atlas.get_tile_data(tile, variant).modulate = Regions.AREAS[area][3]
 	var source := tiles.add_source(atlas)
 	ground.tile_set = tiles
 	var rng := RandomNumberGenerator.new()
@@ -43,40 +50,47 @@ func build_ground() -> void:
 	var grid := Vector2i(BOUNDS.size) / TILE_SIZE
 	for y in grid.y:
 		var water_start := -1
-		var water_end := -1
-		for x in grid.x:
+		for x in range(grid.x + 1):
 			var cell := Vector2i(x, y)
 			var point := ground.map_to_local(cell)
+			var water := x < grid.x and Regions.is_water(point)
+			if water and water_start == -1:
+				water_start = x
+			elif not water and water_start != -1:
+				var width := (x - water_start) * TILE_SIZE.x
+				var edge := Vector2(water_start, y) * Vector2(TILE_SIZE)
+				add_box(edge + Vector2(width * 0.5, TILE_SIZE.y * 0.5), Vector2(width, TILE_SIZE.y))
+				water_start = -1
+			if x == grid.x:
+				break
 			var tile := rng.randi_range(0, 3)
-			if near_path(point, 43):
-				tile = rng.randi_range(4, 5)
-			elif point.distance_to(POND) < 105.0:
+			if water:
 				tile = rng.randi_range(6, 7)
-				if water_start == -1:
-					water_start = x
-				water_end = x
-			ground.set_cell(cell, source, Vector2i(tile, 0))
-		if water_start != -1:
-			var water_width := (water_end - water_start + 1) * TILE_SIZE.x
-			var edge := Vector2(water_start, y) * Vector2(TILE_SIZE)
-			add_box(edge + Vector2(water_width * 0.5, TILE_SIZE.y * 0.5), Vector2(water_width, TILE_SIZE.y))
+			elif near_road(point, 43):
+				tile = rng.randi_range(4, 5)
+			ground.set_cell(cell, source, Vector2i(tile, 0), Regions.area_index(point) + 1)
 
 func place_props() -> void:
-	for point: Vector2 in HOUSES:
+	for point: Vector2 in Regions.HOUSES:
 		add_prop(4, point)
 		add_box(point - Vector2(0, 22), Vector2(102, 52))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 703
 	var solid_positions: Array[Vector2] = []
-	for attempt in 255:
-		var point := Vector2(rng.randi_range(38, 1882), rng.randi_range(80, 1080))
-		if point.distance_to(POND) < 150 or near_path(point, 65):
+	for attempt in 900:
+		var point := Vector2(rng.randi_range(40, int(BOUNDS.end.x) - 40), rng.randi_range(80, int(BOUNDS.end.y) - 40))
+		if Regions.is_water(point) or near_road(point, 64):
 			continue
-		var village := point.x > 1190 and point.y > 290 and point.y < 855
 		var kind := rng.randi_range(0, 3)
-		if village and kind != 2:
+		if Regions.MEADOW.has_point(point):
+			kind = rng.randi_range(1, 3)
+		elif Regions.HILLS.has_point(point) and rng.randf() < 0.5:
+			kind = 1
+		if Regions.VILLAGE.has_point(point) and kind != 2:
 			continue
-		if HOUSES.any(func(house: Vector2) -> bool: return house.distance_to(point) < 75):
+		if Regions.HOUSES.any(func(house: Vector2) -> bool: return house.distance_to(point) < 75):
+			continue
+		if Regions.HABITATS.any(func(entry: Array) -> bool: return Vector2(entry[1]).distance_to(point) < 44):
 			continue
 		if solid_positions.any(func(other: Vector2) -> bool: return other.distance_to(point) < 54):
 			continue
@@ -87,20 +101,17 @@ func place_props() -> void:
 			circle.radius = 15.0 if kind == 0 else 18.0
 			add_obstacle(point - Vector2(0, 4), circle)
 
-func near_path(point: Vector2, distance: float) -> bool:
-	for i in range(1, PATH.size()):
-		var nearest := Geometry2D.get_closest_point_to_segment(point, PATH[i - 1], PATH[i])
-		if nearest.distance_to(point) < distance:
-			return true
+func near_road(point: Vector2, distance: float) -> bool:
+	for road: Array in Regions.ROADS:
+		for i in range(1, road.size()):
+			var nearest := Geometry2D.get_closest_point_to_segment(point, road[i - 1], road[i])
+			if nearest.distance_squared_to(point) < distance * distance:
+				return true
 	return false
 
 func add_prop(column: int, at: Vector2) -> void:
-	var region := AtlasTexture.new()
-	region.atlas = PROPS
-	region.region = Rect2(Vector2(column * PROP_SIZE.x, 0), PROP_SIZE)
-	region.filter_clip = true
 	var prop := Sprite2D.new()
-	prop.texture = region
+	prop.texture = prop_textures[column]
 	prop.position = at
 	prop.centered = false
 	prop.offset = -PROP_FOOT

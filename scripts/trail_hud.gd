@@ -2,6 +2,7 @@ extends Control
 
 signal exit_requested
 
+const Regions = preload("res://scripts/world_regions.gd")
 const Roster = preload("res://scripts/roster.gd")
 const Joystick = preload("res://scripts/joystick.gd")
 const ActionButton = preload("res://scripts/action_button.gd")
@@ -22,6 +23,8 @@ var health_bar: ProgressBar
 var region: Label
 var minimap: Control
 var actions: Dictionary = {}
+var encounter_message: Label
+var companion_count := 0
 
 func _ready() -> void:
 	safe = Control.new()
@@ -33,6 +36,12 @@ func _ready() -> void:
 	build_status()
 	build_navigation()
 	build_actions()
+	var message_frame := make_panel(safe, Vector2(0.5, 1), Rect2(-165, -88, 330, 62))
+	encounter_message = make_label(message_frame, Vector2.ZERO, Rect2(10, 4, 310, 54), 14)
+	encounter_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	encounter_message.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	encounter_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	set_encounter_message("")
 	resized.connect(update_safe_area)
 	update_safe_area()
 
@@ -101,8 +110,10 @@ func build_navigation() -> void:
 
 func build_actions() -> void:
 	var controls := [
-		[&"attack", "Attack", "J", Rect2(-190, -154, 79, 62)],
-		[&"bite", "Bite", "K", Rect2(-101, -154, 79, 62)],
+		[&"attack", "Attack", "J", Rect2(-279, -154, 79, 62)],
+		[&"bite", "Bite", "K", Rect2(-190, -154, 79, 62)],
+		[&"eat", "Eat", "E", Rect2(-101, -154, 79, 62)],
+		[&"talk", "Talk", "F", Rect2(-279, -84, 79, 62)],
 		[&"run", "Run", "L", Rect2(-190, -84, 79, 62)],
 		[&"crawl", "Crawl", "C", Rect2(-101, -84, 79, 62)],
 		[&"rest", "Rest", "R", Rect2(181, -75, 74, 50)],
@@ -124,7 +135,7 @@ func update_stats() -> void:
 	health_text.text = "HP  %d / %d" % [player.health, player.max_health]
 	health_bar.max_value = player.max_health
 	health_bar.value = player.health
-	attributes.text = "Power %d    Speed %.0f" % [player.power, player.movement_speed()]
+	attributes.text = "PWR %d   SPD %.0f   Allies %d/%d" % [player.power, player.movement_speed(), companion_count, 2 + floori(player.power / 4.0)]
 	for action: StringName in [&"run", &"crawl", &"rest"]:
 		var active: bool = player.mode == action
 		var button: Button = actions[action]
@@ -132,7 +143,17 @@ func update_stats() -> void:
 
 func _process(_delta: float) -> void:
 	if is_instance_valid(player):
-		region.text = "Lantern Village" if player.position.x >= 1190 else "Fernwood"
+		region.text = Regions.area_name(player.position)
+
+func set_encounter_message(message: String) -> void:
+	if encounter_message.text == message and not message.is_empty():
+		return
+	encounter_message.text = message
+	encounter_message.get_parent().visible = not message.is_empty()
+
+func set_companion_count(value: int) -> void:
+	companion_count = value
+	update_stats()
 
 func place(control: Control, anchor: Vector2, area: Rect2) -> void:
 	control.anchor_left = anchor.x
