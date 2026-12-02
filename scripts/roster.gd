@@ -15,6 +15,7 @@ const MEMBERS := [
 	["bear", "Bear", 42, 6, 17, "bd907d", 2],
 	["fluff", "Fluff", 54, 1, 10, "e1d7c9", 2],
 	["rot", "Rot", 44, 3, 15, "b0b2a2", 0],
+	["lilith", "Lilith", 62, 2, 10, "c49dbb", 1],
 ]
 
 static func members_of(race: int) -> Array[int]:
