@@ -1,5 +1,7 @@
 extends Control
 
+signal touch_started
+
 const RADIUS := 55.0
 const DEAD_ZONE := 0.13
 
@@ -20,6 +22,7 @@ func _input(event: InputEvent) -> void:
 			var point: Vector2 = get_global_transform_with_canvas().affine_inverse() * event.position
 			if Rect2(Vector2.ZERO, size).has_point(point):
 				finger = event.index
+				touch_started.emit()
 				update_direction(point)
 				get_viewport().set_input_as_handled()
 	elif event is InputEventScreenDrag and event.index == finger:

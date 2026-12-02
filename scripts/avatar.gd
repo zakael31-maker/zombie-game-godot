@@ -10,6 +10,8 @@ var traits: Array[StringName] = []
 var form: StringName = &""
 var rest_pose := 0
 var mounted := false
+var gesture_time := 0.0
+var previous_gesture: StringName = &""
 var wing_time := 0.0
 var heading := 1.0
 var stride := 0.0
@@ -46,7 +48,14 @@ func present(action: StringName, direction: Vector2, delta: float, pace := 1.0) 
 			clip = Sheets.key(&"idle", facing)
 	using_sheet = sprite.sprite_frames != null and sprite.sprite_frames.has_animation(clip)
 	sprite.visible = using_sheet and form == &""
-	sprite.position.y = -73.0 if mounted else -56.0
+	if action != previous_gesture:
+		gesture_time = 0.0
+		previous_gesture = action
+	gesture_time += delta
+	var lunge := Vector2.ZERO
+	if (action == &"attack" or action == &"eat") and gesture_time < 0.25:
+		lunge = Vector2.DOWN.rotated(facing * PI / 4.0) * sin(gesture_time / 0.25 * PI) * 5.0
+	sprite.position = Vector2(0, -73.0 if mounted else -56.0) + lunge
 	wing_time = fposmod(wing_time + delta * 15.0, TAU)
 	if using_sheet:
 		var resolution := sprite.sprite_frames.get_frame_texture(clip, 0).get_width() / float(Sheets.CELL.x)
@@ -73,6 +82,7 @@ func present(action: StringName, direction: Vector2, delta: float, pace := 1.0) 
 	queue_redraw()
 
 func restart_clip() -> void:
+	gesture_time = 0.0
 	sprite.stop()
 
 func _draw() -> void:

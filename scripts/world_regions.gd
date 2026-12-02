@@ -19,8 +19,9 @@ const ROADS := [
 	[Vector2(2660, 420), Vector2(2600, 790), Vector2(2740, 1160), Vector2(2830, 1610)],
 ]
 const POND := Vector2(786, 785)
+const POND_RADIUS := 106.0
 const PONDS := [
-	[POND, Vector2(106, 106)],
+	[POND, Vector2.ONE * POND_RADIUS],
 	[Vector2(570, 1370), Vector2(300, 188)],
 	[Vector2(970, 1680), Vector2(144, 170)],
 	[Vector2(3050, 1170), Vector2(148, 102)],

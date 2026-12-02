@@ -1,5 +1,6 @@
 extends Node2D
 
+const Effect = preload("res://scripts/encounter_effect.gd")
 const Inhabitant = preload("res://scripts/inhabitant.gd")
 const Regions = preload("res://scripts/world_regions.gd")
 const REACH := 76.0
@@ -54,7 +55,7 @@ func populate(actor: CharacterBody2D, overlay: Control, state: Dictionary = {}) 
 	player.fainted.connect(func() -> void: notify("You fainted · waking up shortly.", 4.0))
 	player.counter_hit.connect(assist_player)
 	player.landing_blocked.connect(func() -> void: notify("Find clear ground before landing."))
-	notify("Follow the lantern road east to find the village.", 4.5)
+	notify("A hare is ahead. Approach it or follow the road east.", 4.5)
 
 func spawn_at(index: int) -> void:
 	var spawn: Array = Regions.HABITATS[index]
@@ -121,7 +122,10 @@ func _physics_process(delta: float) -> void:
 	for action in pending_actions:
 		resolve_action(action)
 	pending_actions.clear()
-	var target := closest(TALK_REACH, false, true)
+	var context := talk_context()
+	var combat := closest(REACH, false) if not player.inside and player.faint_time == 0.0 else null
+	hud.set_action_context((&"dazed" if combat.subdued else &"active") if combat else &"", context)
+	var target := combat if combat else closest(TALK_REACH, false, true)
 	if target != nearby:
 		if is_instance_valid(nearby):
 			nearby.marked = false
@@ -145,6 +149,29 @@ func _physics_process(delta: float) -> void:
 			else:
 				hint = "%s · %.1f HP" % [nearby.title, nearby.health]
 		hud.set_encounter_message(hint)
+
+func talk_context() -> String:
+	if player.faint_time > 0.0:
+		return ""
+	if player.riding:
+		return "Dismount"
+	var prompt: String = door_hint.call() if door_hint.is_valid() else ""
+	if player.inside:
+		if prompt.begins_with("Bed"):
+			return "Sleep"
+		return "Leave" if not prompt.is_empty() else ""
+	if not prompt.is_empty():
+		return "Enter"
+	var candidate := closest(54.0, false, true)
+	if candidate and candidate.kind == &"horse":
+		return "Mount"
+	return "Talk" if closest(TALK_REACH, true) else ""
+
+func play_effect(at: Vector2, cue: StringName) -> void:
+	var effect := Effect.new()
+	effect.position = at
+	effect.cue = cue
+	add_child(effect)
 
 func closest(distance: float, residents_only: bool, include_horse := false) -> CharacterBody2D:
 	var best: CharacterBody2D
@@ -214,6 +241,7 @@ func resolve_action(action: StringName) -> void:
 		return
 	player.face_target(target.position)
 	if not target.subdued:
+		play_effect(target.position, &"hit")
 		target.receive_hit(1.0 + player.power * 0.15)
 		notify("%s is dazed · Bite or Eat" % target.title if target.subdued else "%s · %.1f HP left" % [target.title, target.health])
 		return
@@ -226,10 +254,12 @@ func resolve_action(action: StringName) -> void:
 				notify("Companions full · %d / %d" % [allies.size(), limit])
 				return
 			target.recruit(allies.size())
+			play_effect(target.position, &"join")
 			allies.append(target)
 			hud.set_companion_count(allies.size())
 			notify("%s joined you · %d / %d" % [target.title, allies.size(), limit])
 		&"eat":
+			play_effect(target.position, &"meal")
 			population.erase(target)
 			if nearby == target:
 				nearby = null

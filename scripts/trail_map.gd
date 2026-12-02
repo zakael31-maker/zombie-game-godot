@@ -1,6 +1,7 @@
 extends Node2D
 
 const GROUND := preload("res://art/terrain/fernwood/ground.png")
+const EDGE_SHADER := preload("res://art/terrain/fernwood/edges.gdshader")
 const PROPS := preload("res://art/terrain/fernwood/props.png")
 const Regions = preload("res://scripts/world_regions.gd")
 const BOUNDS := Regions.BOUNDS
@@ -17,6 +18,7 @@ var prop_textures: Array[AtlasTexture] = []
 
 func _ready() -> void:
 	build_ground()
+	decorate_fernwood()
 	for column in 5:
 		var region := AtlasTexture.new()
 		region.atlas = PROPS
@@ -54,9 +56,10 @@ func build_ground() -> void:
 			var cell := Vector2i(x, y)
 			var point := ground.map_to_local(cell)
 			var water := x < grid.x and Regions.is_water(point)
-			if water and water_start == -1:
+			var water_grid := water and point.distance_squared_to(Regions.POND) >= Regions.POND_RADIUS * Regions.POND_RADIUS
+			if water_grid and water_start == -1:
 				water_start = x
-			elif not water and water_start != -1:
+			elif not water_grid and water_start != -1:
 				var width := (x - water_start) * TILE_SIZE.x
 				var edge := Vector2(water_start, y) * Vector2(TILE_SIZE)
 				add_box(edge + Vector2(width * 0.5, TILE_SIZE.y * 0.5), Vector2(width, TILE_SIZE.y), true)
@@ -70,10 +73,33 @@ func build_ground() -> void:
 				tile = rng.randi_range(4, 5)
 			ground.set_cell(cell, source, Vector2i(tile, 0), Regions.area_index(point) + 1)
 
+func decorate_fernwood() -> void:
+	var surface := ShaderMaterial.new()
+	surface.shader = EDGE_SHADER
+	surface.set_shader_parameter("ground_atlas", GROUND)
+	surface.set_shader_parameter("pond", Regions.POND)
+	surface.set_shader_parameter("pond_radius", Regions.POND_RADIUS)
+	var segments := PackedVector4Array()
+	for road: int in range(2):
+		var limit := 4 if road == 0 else 2
+		for index in limit:
+			var start: Vector2 = Regions.ROADS[road][index]
+			var finish: Vector2 = Regions.ROADS[road][index + 1]
+			segments.append(Vector4(start.x, start.y, finish.x, finish.y))
+	surface.set_shader_parameter("road_segments", segments)
+	ground.material = surface
+	var pond := CircleShape2D.new()
+	pond.radius = Regions.POND_RADIUS
+	add_obstacle(Regions.POND, pond, true)
+
 func place_props() -> void:
 	for point: Vector2 in Regions.HOUSES:
 		add_prop(4, point)
 		add_box(point - Vector2(0, 22), Vector2(102, 52))
+	for point in [Vector2(674, 794), Vector2(698, 711), Vector2(735, 672), Vector2(831, 890), Vector2(893, 825)]:
+		add_prop(2, point)
+	for point in [Vector2(708, 864), Vector2(873, 714), Vector2(903, 793)]:
+		add_prop(3, point)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 703
 	var solid_positions: Array[Vector2] = []

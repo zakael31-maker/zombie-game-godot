@@ -26,6 +26,10 @@ var health_bar: ProgressBar
 var region: Label
 var minimap: Control
 var actions: Dictionary = {}
+var touch_layout := OS.has_feature("mobile")
+var combat_state: StringName = &""
+var interaction_text := ""
+var desktop_hints: Panel
 var encounter_message: Label
 var companion_count := 0
 var clock := ""
@@ -42,6 +46,11 @@ func _ready() -> void:
 	build_status()
 	build_navigation()
 	build_actions()
+	desktop_hints = make_panel(safe, Vector2(0, 1), Rect2(20, -56, 286, 30))
+	var hint := make_label(desktop_hints, Vector2.ZERO, Rect2(10, 5, 270, 20), 13)
+	hint.text = "WASD Move   L Run   C Form   R Rest"
+	stick.touch_started.connect(enable_touch_layout)
+	update_controls()
 	build_journal()
 	var message_frame := make_panel(safe, Vector2(0.5, 1), Rect2(-165, -88, 330, 62))
 	encounter_message = make_label(message_frame, Vector2.ZERO, Rect2(10, 4, 310, 54), 14)
@@ -127,12 +136,46 @@ func build_actions() -> void:
 	]
 	for entry: Array in controls:
 		var button := make_button(entry[1], true)
-		if not OS.has_feature("mobile"):
-			button.tooltip_text = entry[2]
+		button.tooltip_text = entry[2]
 		safe.add_child(button)
 		place(button, Vector2(0, 1) if entry[0] == &"rest" else Vector2.ONE, entry[3])
 		button.pressed.connect(send_action.bind(entry[0]))
 		actions[entry[0]] = button
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and event.pressed and not event.canceled:
+		enable_touch_layout()
+
+func enable_touch_layout() -> void:
+	if not touch_layout and is_instance_valid(desktop_hints):
+		touch_layout = true
+		update_controls()
+
+func set_action_context(combat: StringName, interaction: String) -> void:
+	if combat_state == combat and interaction_text == interaction:
+		return
+	combat_state = combat
+	interaction_text = interaction
+	update_controls()
+
+func update_controls() -> void:
+	stick.visible = touch_layout
+	desktop_hints.visible = not touch_layout
+	for action: StringName in [&"run", &"crawl", &"rest"]:
+		actions[action].visible = touch_layout
+	var bottom := -154 if touch_layout else -81
+	place(actions[&"attack"], Vector2.ONE, Rect2(-110, bottom, 88, 54))
+	place(actions[&"bite"], Vector2.ONE, Rect2(-203, bottom, 88, 54))
+	place(actions[&"eat"], Vector2.ONE, Rect2(-110, bottom, 88, 54))
+	place(actions[&"talk"], Vector2.ONE, Rect2(-205, bottom - 62, 110, 54))
+	actions[&"attack"].visible = combat_state == &"active"
+	actions[&"bite"].visible = combat_state == &"dazed"
+	actions[&"eat"].visible = combat_state == &"dazed"
+	actions[&"talk"].visible = not interaction_text.is_empty()
+	actions[&"attack"].text = "Attack" if touch_layout else "Attack · J"
+	actions[&"bite"].text = "Bite" if touch_layout else "Bite · K"
+	actions[&"eat"].text = "Eat" if touch_layout else "Eat · E"
+	actions[&"talk"].text = interaction_text if touch_layout else interaction_text + " · F"
 
 func send_action(action: StringName) -> void:
 	if is_instance_valid(player):

@@ -4,6 +4,8 @@ const HorseArt = preload("res://scripts/horse_art.gd")
 const ART := preload("res://art/characters/inhabitants.png")
 const ART_ORDER := [&"hare", &"deer", &"fox", &"frog", &"boar", &"sheep", &"mira", &"oren", &"elara", &"rowan"]
 const CELL := 96
+const HOP_ART := preload("res://art/characters/hare_hop.png")
+static var hop_frames: Array[AtlasTexture] = []
 
 static var textures: Dictionary = {}
 
@@ -46,6 +48,11 @@ var retaliation := 0.0
 var decision_timer := 0.0
 var goal := Vector2.ZERO
 var stride := 0.0
+var moving := false
+var startled := false
+var startle_time := 0.0
+var hit_time := 0.0
+var impact := Vector2.ZERO
 var facing := 1.0
 var avoidance := 0.0
 var rng := RandomNumberGenerator.new()
@@ -70,6 +77,13 @@ func configure(species: StringName, at: Vector2, actor: CharacterBody2D, seed_va
 		atlas.filter_clip = true
 		textures[kind] = atlas
 	texture = textures.get(kind)
+	if kind == &"hare" and hop_frames.is_empty():
+		for frame in 4:
+			var atlas := AtlasTexture.new()
+			atlas.atlas = HOP_ART
+			atlas.region = Rect2(frame * CELL, 0, CELL, CELL)
+			atlas.filter_clip = true
+			hop_frames.append(atlas)
 	collision_layer = 2
 	collision_mask = 5
 	motion_mode = MOTION_MODE_FLOATING
@@ -83,6 +97,8 @@ func is_resident() -> bool:
 	return not dialogue.is_empty()
 
 func receive_hit(amount: float) -> void:
+	hit_time = 0.22
+	impact = player.position.direction_to(position)
 	health = maxf(0.0, health - amount)
 	alert = true
 	subdued = health == 0
@@ -135,6 +151,10 @@ func has_route_to(point: Vector2) -> bool:
 	return get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(position, point, 5)).is_empty()
 
 func _physics_process(delta: float) -> void:
+	if hit_time > 0.0 or startle_time > 0.0:
+		hit_time = maxf(0.0, hit_time - delta)
+		startle_time = maxf(0.0, startle_time - delta)
+		queue_redraw()
 	if ridden:
 		position = player.position
 		return
@@ -151,6 +171,10 @@ func _physics_process(delta: float) -> void:
 	decision_timer -= delta
 	var direction := Vector2.ZERO
 	var pace := speed
+	var scared := ally_slot < 0 and not is_resident() and distance < (38.0 if player.mode == &"crawl" else 79.0)
+	if kind == &"hare" and scared and not startled:
+		startle_time = 0.37
+	startled = scared
 	if ally_slot >= 0 and is_instance_valid(task):
 		direction = position.direction_to(task_goal(delta))
 		pace = maxf(110.0, speed * 1.8)
@@ -170,7 +194,7 @@ func _physics_process(delta: float) -> void:
 			pace *= 1.45
 		elif retaliation <= 0.0 and player.try_receive_counter(self):
 			retaliation = 1.45
-	elif not is_resident() and distance < (38.0 if player.mode == &"crawl" else 79.0):
+	elif scared:
 		direction = player.position.direction_to(position)
 		pace *= 1.38
 	else:
@@ -192,24 +216,35 @@ func _physics_process(delta: float) -> void:
 	var motion := get_real_velocity()
 	if absf(motion.x) > 4.0:
 		facing = signf(motion.x)
-	stride = fposmod(stride + motion.length() * delta * 0.23, TAU) if motion.length_squared() > 4.0 else 0.0
+	moving = motion.length_squared() > 4.0
+	stride = fposmod(stride + motion.length() * delta * (0.29 if kind == &"hare" else 0.23), TAU) if moving else 0.0
 	queue_redraw()
 
 func _draw() -> void:
 	if ridden:
 		return
-	var bob := -roundf(absf(sin(stride)) * 2.0)
+	var hop_frame := mini(3, int(stride / TAU * 4.0))
+	var hopping := kind == &"hare" and moving and not subdued and not hop_frames.is_empty()
+	var bob: float = [0.0, -3.0, -6.0, -2.0][hop_frame] if hopping else -roundf(absf(sin(stride)) * 2.0)
 	draw_set_transform(Vector2(0, 2), 0, Vector2(1.0, 0.35))
 	draw_circle(Vector2.ZERO, 12.0, Color("#18282791"))
 	if marked:
 		draw_arc(Vector2.ZERO, 14.0, 0.0, TAU, 24, Color("#efce8a"), 1.4, true)
-	draw_set_transform(Vector2(0, bob + (6.0 if subdued else 0.0)), 0, Vector2(facing, 0.71 if subdued else 1.0))
+	var recoil := impact * (sin(hit_time / 0.22 * PI) * 6.0)
+	draw_set_transform(Vector2(0, bob + (6.0 if subdued else 0.0)) + recoil, 0, Vector2(facing, 0.71 if subdued else 1.0))
 	var tint: Color = [Color("#bad4a9"), Color("#c8aedf"), Color("#c2d4e0")][player.member.race] if ally_slot >= 0 else Color.WHITE
+	if hit_time > 0.0:
+		tint = tint.lerp(Color("#ff997c"), hit_time / 0.22 * 0.64)
 	if kind == &"horse":
 		HorseArt.draw_on(self, stride)
 	else:
-		draw_texture_rect(texture, Rect2(-24, -44, 48, 48), false, tint)
+		draw_texture_rect(hop_frames[hop_frame] if hopping else texture, Rect2(-24, -44, 48, 48), false, tint)
 	draw_set_transform(Vector2.ZERO)
+	if startle_time > 0.0 and not subdued and hit_time <= 0.0:
+		draw_rect(Rect2(-1, -37, 2, 6), Color("#ffe2a2"))
+		draw_circle(Vector2(0, -28), 1.4, Color("#ffe2a2"))
+	if subdued:
+		draw_arc(Vector2(0, -25), 7.0, 0.0, PI, 12, Color("#f6d597"), 1.4, true)
 	if ally_slot >= 0 or subdued:
 		draw_circle(Vector2(0, -45 if is_resident() else -30), 3.0, Color("#b3dd96") if ally_slot >= 0 else Color("#f6d597"))
 	elif health < max_health:

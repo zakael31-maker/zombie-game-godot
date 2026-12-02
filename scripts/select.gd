@@ -12,7 +12,8 @@ var cards: Array[Button] = []
 var member_indices: Array[int] = []
 var deck: HBoxContainer
 var launch: Button
-var race := 0
+var race := -1
+var featured_tab: Button
 var selected := 0
 var saved: Dictionary
 
@@ -30,12 +31,16 @@ func _ready() -> void:
 	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
 	tabs.add_theme_constant_override("separation", 10)
 	layout.add_child(tabs)
+	featured_tab = make_button("Featured", Vector2(150, 49))
+	tabs.add_child(featured_tab)
+	featured_tab.pressed.connect(show_race.bind(-1))
 	for index in Roster.RACES.size():
 		var tab := make_button(Roster.RACES[index], Vector2(150, 49))
 		tabs.add_child(tab)
 		race_buttons.append(tab)
 		tab.pressed.connect(show_race.bind(index))
 	deck = HBoxContainer.new()
+	deck.alignment = BoxContainer.ALIGNMENT_CENTER
 	deck.add_theme_constant_override("separation", 12)
 	layout.add_child(deck)
 	launch = make_button("", Vector2(350, 54))
@@ -49,7 +54,7 @@ func _ready() -> void:
 		resume.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		layout.add_child(resume)
 		resume.pressed.connect(func() -> void: _open_world.call_deferred(previous))
-	show_race(0)
+	show_race(-1)
 
 func make_label(value: String, font_size: int, color: Color) -> Label:
 	var label := Label.new()
@@ -80,17 +85,20 @@ func mark(button: Button, active: bool) -> void:
 
 func show_race(index: int) -> void:
 	race = index
+	mark(featured_tab, race == -1)
 	for i in race_buttons.size():
 		mark(race_buttons[i], i == race)
 	for child in deck.get_children():
 		deck.remove_child(child)
 		child.queue_free()
 	cards.clear()
-	member_indices = Roster.members_of(race)
+	member_indices = Roster.members_of(race) if race >= 0 else Roster.featured_members()
 	for member_index in member_indices:
 		var member := Roster.get_member(member_index)
-		var card := make_button("", Vector2(0, 188))
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var featured := race == -1
+		var card := make_button("", Vector2(244, 208) if featured else Vector2(0, 188))
+		if not featured:
+			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		card.tooltip_text = member.name
 		card.pressed.connect(select_member.bind(member_index))
 		deck.add_child(card)
@@ -106,7 +114,10 @@ func show_race(index: int) -> void:
 		var name_label := make_label(member.name, 23, INK)
 		add_card_label(card, name_label, 105)
 		var attributes := make_label("Speed %d   Power %d\nHealth %d" % [member.speed, member.power, member.hp], 16, Color("#c1d2be"))
-		add_card_label(card, attributes, 138)
+		add_card_label(card, attributes, 153 if featured else 138)
+		if featured:
+			var role := "Zombie · Hardy wanderer" if member.id == "rot" else "Vampire · Swift bat form"
+			add_card_label(card, make_label(role, 15, Color("#c5a987")), 131)
 	select_member(selected if selected in member_indices else member_indices[0])
 
 func place_portrait(card: Button, portrait: Node2D) -> void:

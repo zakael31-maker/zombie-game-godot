@@ -18,6 +18,13 @@ const MEMBERS := [
 	["lilith", "Lilith", 62, 2, 10, "c49dbb", 1],
 ]
 
+static func featured_members() -> Array[int]:
+	var picks: Array[int] = []
+	for index in MEMBERS.size():
+		if MEMBERS[index][0] in ["rot", "lilith"]:
+			picks.append(index)
+	return picks
+
 static func by_id(id: String) -> Dictionary:
 	for index in MEMBERS.size():
 		if MEMBERS[index][0] == id:
