@@ -14,6 +14,7 @@ const Roster = preload("res://scripts/roster.gd")
 const WALK_SCALE := 2.6
 const ACCELERATION := 1800.0
 const BRAKING := 2600.0
+const GAIT_REFERENCE_SPEED := {&"walk": 140.0, &"run": 245.0, &"crawl": 65.0}
 const RUN_MULTIPLIER := 1.7
 const CRAWL_MULTIPLIER := 0.45
 const ACTION_DURATION := {&"attack": 0.5, &"eat": 0.6}
@@ -141,6 +142,7 @@ func form() -> StringName:
 
 func land_at(point: Vector2) -> void:
 	position = point
+	reset_physics_interpolation()
 	last_grounded = point
 	mode = &"walk"
 	rest_pose = 0
@@ -270,10 +272,11 @@ func _physics_process(delta: float) -> void:
 	var response := BRAKING if movement.is_zero_approx() else ACCELERATION
 	velocity = velocity.move_toward(movement * top_speed, response * delta)
 	move_and_slide()
-	var actual_speed := get_real_velocity().length()
-	var clip := mode if actual_speed > 1.0 else &"idle"
+	var world_motion := get_real_velocity()
+	var actual_speed := world_motion.length()
+	var clip := mode if actual_speed > 5.0 else &"idle"
 	if mode == &"rest":
 		clip = &"rest"
-	var facing_input := movement if not movement.is_zero_approx() else velocity
-	var pace := actual_speed / maxf(top_speed, 1.0)
-	avatar.present(clip, facing_input, delta, pace)
+	var facing_input := world_motion if actual_speed > 12.0 else movement
+	var cadence := actual_speed / float(GAIT_REFERENCE_SPEED.get(mode, 140.0))
+	avatar.present(clip, facing_input, delta, cadence)

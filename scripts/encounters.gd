@@ -45,6 +45,7 @@ func populate(actor: CharacterBody2D, overlay: Control, state: Dictionary = {}) 
 			for inhabitant in population:
 				if inhabitant.spawn_index == index and inhabitant.ally_slot < 0 and inhabitant.kind != &"horse":
 					inhabitant.position = player.position
+					inhabitant.reset_physics_interpolation()
 					inhabitant.recruit(allies.size())
 					allies.append(inhabitant)
 					break
@@ -204,6 +205,7 @@ func mount_horse(horse: CharacterBody2D) -> void:
 	mount = horse
 	mount.ridden = true
 	mount.position = player.position
+	mount.reset_physics_interpolation()
 	mount.queue_redraw()
 	player.set_riding(true)
 

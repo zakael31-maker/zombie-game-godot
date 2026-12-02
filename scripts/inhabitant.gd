@@ -214,6 +214,7 @@ func _physics_process(delta: float) -> void:
 		var target := player.position - heading * distance_back + heading.orthogonal() * side * 19.0
 		if distance > 300.0:
 			position = player.position
+			reset_physics_interpolation()
 		if position.distance_to(target) > 14.0:
 			direction = position.direction_to(target)
 			pace = maxf(76.0, player.velocity.length() * 1.08)

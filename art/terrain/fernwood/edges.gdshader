@@ -14,7 +14,52 @@ void vertex() {
 }
 
 float hash_cell(vec2 p) {
-	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+	vec3 mixed = fract(p.xyx * 0.1031);
+	mixed += dot(mixed, mixed.yzx + 33.33);
+	return fract((mixed.x + mixed.y) * mixed.z);
+}
+
+float field_noise(vec2 p) {
+	vec2 cell = floor(p);
+	vec2 blend = fract(p);
+	blend = blend * blend * (3.0 - 2.0 * blend);
+	return mix(
+		mix(hash_cell(cell), hash_cell(cell + vec2(1.0, 0.0)), blend.x),
+		mix(hash_cell(cell + vec2(0.0, 1.0)), hash_cell(cell + vec2(1.0, 1.0)), blend.x),
+		blend.y
+	);
+}
+
+vec2 scatter_offset(vec2 cell) {
+	return vec2(hash_cell(cell + vec2(13.0, 9.0)), hash_cell(cell + vec2(28.0, 16.0)));
+}
+
+vec3 grass_clumps(vec3 grass, vec2 p, float moss) {
+	vec2 cell = floor(p / 24.0);
+	vec2 offset = floor(5.0 + scatter_offset(cell) * 13.0);
+	vec2 leaf = mod(p, 24.0) - offset;
+	float seed = hash_cell(cell + vec2(5.0, 12.0));
+	if (seed < 0.34 + moss * 0.20 && leaf.y >= -4.0 && leaf.y <= 1.0) {
+		float central = step(abs(leaf.x), 0.25);
+		float sides = step(abs(abs(leaf.x) - 1.0 - floor(-leaf.y * 0.48)), 0.35);
+		float blade = max(central, sides * step(-3.0, leaf.y));
+		grass = mix(grass, grass * 0.84 + vec3(0.075, 0.10, 0.02), blade * 0.65);
+	}
+	return grass;
+}
+
+vec3 road_gravel(vec3 dirt, vec2 p, float edge) {
+	vec2 cell = floor(p / 22.0);
+	vec2 stone = mod(p, 22.0) - floor(5.0 + scatter_offset(cell + 17.0) * 13.0);
+	float seed = hash_cell(cell + vec2(51.0, 33.0));
+	if (seed < 0.21 + 0.24 * smoothstep(-21.0, 0.0, edge) && abs(stone.x) + abs(stone.y) * 1.7 < 3.7) {
+		if (stone.y < 0.0) {
+			dirt += vec3(0.045, 0.034, 0.021);
+		} else {
+			dirt *= 0.86;
+		}
+	}
+	return dirt;
 }
 
 vec3 ground_tile(float column, vec2 pixel) {
@@ -24,24 +69,37 @@ vec3 ground_tile(float column, vec2 pixel) {
 void fragment() {
 	vec2 p = floor(world_point);
 	vec2 distances = texture(coverage, (p + 0.5) / world_size).rg;
-	float variant = hash_cell(floor(p / 32.0));
+	vec2 tile = floor(p / 32.0);
+	float variant = hash_cell(tile);
+	vec2 texel = p + floor(scatter_offset(tile) * 32.0);
 	float grain = hash_cell(p);
+	float terrain_tone = field_noise(p / 91.0 + vec2(12.0, 27.0));
+	float moss = smoothstep(0.35, 0.77, mix(terrain_tone, field_noise(p / 39.0), 0.28));
 	float light = 1.0 - smoothstep(80.0, 405.0, length((p - vec2(481.0, 564.0)) * vec2(0.77, 1.0)));
-	vec3 grass = ground_tile(floor(variant * 4.0), p) * (vec3(1.03, 1.05, 1.03) + light * vec3(0.22, 0.13, 0.04));
+	vec3 grass = ground_tile(floor(variant * 4.0), texel) * (vec3(1.03, 1.05, 1.03) + light * vec3(0.22, 0.13, 0.04));
+	grass *= mix(vec3(0.88, 0.96, 0.98), vec3(1.13, 1.12, 0.98), moss);
+	grass = grass_clumps(grass, p, moss);
 	float road_edge = distances.r * 72.0 - 40.0 + sin(p.x * 0.067 + p.y * 0.023) * 2.7 + sin(p.y * 0.16) * 1.5 + (grain - 0.5) * 3.8;
-	vec3 dirt = ground_tile(4.0 + floor(variant * 2.0), p) * vec3(1.15, 1.10, 0.98);
+	vec3 dirt = ground_tile(4.0 + floor(variant * 2.0), texel) * vec3(1.15, 1.10, 0.98);
+	dirt *= mix(vec3(0.95, 0.94, 0.96), vec3(1.11, 1.07, 0.98), terrain_tone);
+	if (road_edge < 12.0) {
+		dirt = road_gravel(dirt, p, road_edge);
+	}
 	vec3 border = mix(grass * 0.93, dirt * 0.86, 1.0 - smoothstep(-1.0, 7.0, road_edge));
 	vec3 ground_color = mix(grass, border, 1.0 - smoothstep(5.0, 12.0, road_edge));
 	ground_color = mix(ground_color, dirt, 1.0 - smoothstep(-4.0, 1.0, road_edge));
 
 	float shore = distances.g * 64.0 - 40.0 + sin(p.x * 0.11 + p.y * 0.17) * 1.2 + (grain - 0.5) * 1.8;
 	if (shore < 16.0) {
-		vec3 water = ground_tile(6.0 + floor(variant * 2.0), p);
+		vec3 water = ground_tile(6.0 + floor(variant * 2.0), vec2(texel.x, p.y));
+		water *= mix(vec3(0.86, 0.93, 1.0), vec3(1.15, 1.08, 0.96), terrain_tone);
 		water *= mix(vec3(0.87, 0.99, 1.06), vec3(1.18, 1.23, 1.15), smoothstep(-31.0, -1.0, shore));
 		float ripple = (1.0 - smoothstep(0.65, 1.8, abs(shore + 7.0 + sin(TIME * 1.25 + p.x * 0.037) * 2.4)));
 		float broken = smoothstep(0.22, 0.82, sin(p.x * 0.055 + p.y * 0.075 - TIME * 0.65));
 		water += ripple * broken * vec3(0.08, 0.12, 0.10);
-		vec3 bank = mix(grass, grass * 0.80 + vec3(0.13, 0.105, 0.04), 1.0 - smoothstep(4.0, 12.0, shore));
+		vec3 wet_bank = grass * mix(vec3(0.78, 0.84, 0.82), vec3(0.90, 0.93, 0.88), moss);
+		wet_bank += vec3(0.105, 0.086, 0.028) * (0.65 + 0.45 * terrain_tone);
+		vec3 bank = mix(grass, wet_bank, 1.0 - smoothstep(4.0, 12.0, shore));
 		ground_color = mix(ground_color, bank, 1.0 - smoothstep(10.0, 16.0, shore));
 		ground_color = mix(ground_color, water, 1.0 - smoothstep(-1.6, 0.7, shore));
 	}

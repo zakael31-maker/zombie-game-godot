@@ -47,6 +47,7 @@ func _ready() -> void:
 			player.position = location
 			validate_position = true
 	player.last_grounded = player.position
+	player.reset_physics_interpolation()
 	camera.reset_smoothing()
 	hud.bind_player(player)
 	hud.exit_requested.connect(return_to_select)
@@ -69,8 +70,7 @@ func _physics_process(delta: float) -> void:
 	if validate_position:
 		validate_position = false
 		if player.test_move(player.transform, Vector2.ZERO, null, 0.08, true):
-			player.position = Regions.SPAWN
-			player.last_grounded = player.position
+			player.land_at(Regions.SPAWN)
 			player.get_node("Camera2D").reset_smoothing()
 	if hud.journal.visible:
 		update_journal()
