@@ -13,17 +13,17 @@ static var resident_frames: Dictionary = {}
 static var textures: Dictionary = {}
 
 const DATA := {
-	&"horse": ["Horse", 10, 42.0, ""],
-	&"hare": ["Hare", 4, 57.0, ""],
-	&"deer": ["Deer", 7, 64.0, ""],
-	&"fox": ["Fox", 6, 65.0, ""],
-	&"frog": ["Frog", 3, 36.0, ""],
-	&"boar": ["Boar", 10, 52.0, ""],
-	&"sheep": ["Sheep", 6, 40.0, ""],
-	&"mira": ["Mira", 7, 34.0, "Follow the lantern road east for Briar Hills."],
-	&"oren": ["Oren", 10, 44.0, "I guard Lantern Village. Please mind the flock."],
-	&"elara": ["Elara", 7, 33.0, "The south trail leads to Mosswater. Frogs gather near the reeds."],
-	&"rowan": ["Rowan", 8, 35.0, "If you head southeast, you can find the Moonflower flock."],
+	&"horse": ["말", 10, 42.0, ""],
+	&"hare": ["토끼", 4, 57.0, ""],
+	&"deer": ["사슴", 7, 64.0, ""],
+	&"fox": ["여우", 6, 65.0, ""],
+	&"frog": ["개구리", 3, 36.0, ""],
+	&"boar": ["멧돼지", 10, 52.0, ""],
+	&"sheep": ["양", 6, 40.0, ""],
+	&"mira": ["미라", 7, 34.0, "등불이 밝힌 길을 따라 동쪽으로 가면 가시덤불 언덕이 나와요."],
+	&"oren": ["오렌", 10, 44.0, "나는 등불 마을 경비원이에요. 초원의 양 떼를 놀라게 하지 말아 주세요."],
+	&"elara": ["엘라라", 7, 33.0, "남쪽 길은 이끼물 습지로 이어져요. 갈대 옆에는 개구리가 모인답니다."],
+	&"rowan": ["로완", 8, 35.0, "남동쪽으로 가면 달꽃 초원에서 양 떼를 만날 수 있어요."],
 }
 const INK := Color("#322d31")
 

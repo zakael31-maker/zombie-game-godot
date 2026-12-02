@@ -3,6 +3,7 @@ extends Node
 var windowed_mode := Window.MODE_WINDOWED
 
 func _ready() -> void:
+	get_window().title = "밤의 작은 친구들"
 	if not OS.has_feature("pc") or DisplayServer.get_name() == "headless":
 		set_process_shortcut_input(false)
 		return

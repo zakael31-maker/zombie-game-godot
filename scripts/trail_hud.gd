@@ -4,6 +4,7 @@ signal exit_requested
 signal journal_opened
 signal save_requested
 
+const Ui = preload("res://scripts/interface_art.gd")
 const Inhabitant = preload("res://scripts/inhabitant.gd")
 const Regions = preload("res://scripts/world_regions.gd")
 const Roster = preload("res://scripts/roster.gd")
@@ -20,7 +21,9 @@ var player: CharacterBody2D
 var safe: Control
 var portrait: TextureRect
 var identity: Label
-var attributes: Label
+var power_text: Label
+var speed_text: Label
+var allies_text: Label
 var health_text: Label
 var health_bar: ProgressBar
 var region: Label
@@ -28,7 +31,7 @@ var minimap: Control
 var actions: Dictionary = {}
 var touch_layout := OS.has_feature("mobile")
 var combat_state: StringName = &""
-var interaction_text := ""
+var interaction_action: StringName = &""
 var desktop_hints: Panel
 var encounter_message: Label
 var companion_count := 0
@@ -37,6 +40,7 @@ var journal: Panel
 var journal_text: RichTextLabel
 
 func _ready() -> void:
+	theme = Ui.THEME
 	safe = Control.new()
 	safe.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(safe)
@@ -48,7 +52,7 @@ func _ready() -> void:
 	build_actions()
 	desktop_hints = make_panel(safe, Vector2(0, 1), Rect2(20, -56, 286, 30))
 	var hint := make_label(desktop_hints, Vector2.ZERO, Rect2(10, 5, 270, 20), 13)
-	hint.text = "WASD Move   L Run   C Form   R Rest"
+	hint.text = "WASD 이동   L 달리기   C 자세   R 휴식"
 	stick.touch_started.connect(enable_touch_layout)
 	update_controls()
 	build_journal()
@@ -101,7 +105,8 @@ func build_status() -> void:
 	panel.add_child(portrait)
 	place(portrait, Vector2.ZERO, Rect2(7, 13, 56, 64))
 	identity = make_label(panel, Vector2.ZERO, Rect2(72, 8, 185, 23), 17)
-	health_text = make_label(panel, Vector2.ZERO, Rect2(72, 33, 185, 19), 14)
+	add_status_icon(panel, &"heart", Vector2(72, 33))
+	health_text = make_label(panel, Vector2.ZERO, Rect2(93, 31, 155, 22), 14)
 	health_bar = ProgressBar.new()
 	health_bar.show_percentage = false
 	health_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -109,7 +114,21 @@ func build_status() -> void:
 	health_bar.add_theme_stylebox_override("fill", Roster.panel(Color("#a7bf83"), 3))
 	panel.add_child(health_bar)
 	place(health_bar, Vector2.ZERO, Rect2(72, 56, 176, 7))
-	attributes = make_label(panel, Vector2.ZERO, Rect2(72, 70, 185, 18), 14)
+	add_status_icon(panel, &"power", Vector2(72, 71))
+	add_status_icon(panel, &"speed", Vector2(122, 71))
+	add_status_icon(panel, &"allies", Vector2(184, 71))
+	power_text = make_label(panel, Vector2.ZERO, Rect2(89, 69, 32, 23), 12)
+	speed_text = make_label(panel, Vector2.ZERO, Rect2(139, 69, 44, 23), 12)
+	allies_text = make_label(panel, Vector2.ZERO, Rect2(201, 69, 60, 23), 12)
+
+func add_status_icon(panel: Control, icon_key: StringName, at: Vector2) -> void:
+	var icon := TextureRect.new()
+	icon.texture = Ui.icon(icon_key)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(icon)
+	place(icon, Vector2.ZERO, Rect2(at, Vector2(16, 16)))
 
 func build_navigation() -> void:
 	var map_frame := make_panel(safe, Vector2(1, 0), Rect2(-196, 20, 176, 114))
@@ -119,23 +138,23 @@ func build_navigation() -> void:
 	place(minimap, Vector2.ZERO, Rect2(3, 3, 170, 98))
 	region = make_label(map_frame, Vector2.ZERO, Rect2(0, 92, 176, 19), 13)
 	region.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var back := make_button("Characters", false)
+	var back := make_button("캐릭터", false, &"characters")
 	safe.add_child(back)
 	place(back, Vector2(0.5, 0), Rect2(-69, 20, 138, 44))
 	back.pressed.connect(func() -> void: exit_requested.emit())
 
 func build_actions() -> void:
 	var controls := [
-		[&"attack", "Attack", "J", Rect2(-279, -154, 79, 62)],
-		[&"bite", "Bite", "K", Rect2(-190, -154, 79, 62)],
-		[&"eat", "Eat", "E", Rect2(-101, -154, 79, 62)],
-		[&"talk", "Talk", "F", Rect2(-279, -84, 79, 62)],
-		[&"run", "Run", "L", Rect2(-190, -84, 79, 62)],
-		[&"crawl", "Crawl", "C", Rect2(-101, -84, 79, 62)],
-		[&"rest", "Rest", "R", Rect2(181, -75, 74, 50)],
+		[&"attack", "공격", "J", Rect2(-279, -154, 79, 62)],
+		[&"bite", "물기", "K", Rect2(-190, -154, 79, 62)],
+		[&"eat", "먹기", "E", Rect2(-101, -154, 79, 62)],
+		[&"talk", "대화", "F", Rect2(-279, -84, 79, 62)],
+		[&"run", "달리기", "L", Rect2(-222, -84, 101, 62)],
+		[&"crawl", "기어가기", "C", Rect2(-116, -84, 94, 62)],
+		[&"rest", "휴식", "R", Rect2(181, -75, 108, 50)],
 	]
 	for entry: Array in controls:
-		var button := make_button(entry[1], true)
+		var button := make_button(entry[1], true, entry[0])
 		button.tooltip_text = entry[2]
 		safe.add_child(button)
 		place(button, Vector2(0, 1) if entry[0] == &"rest" else Vector2.ONE, entry[3])
@@ -151,11 +170,11 @@ func enable_touch_layout() -> void:
 		touch_layout = true
 		update_controls()
 
-func set_action_context(combat: StringName, interaction: String) -> void:
-	if combat_state == combat and interaction_text == interaction:
+func set_action_context(combat: StringName, interaction: StringName) -> void:
+	if combat_state == combat and interaction_action == interaction:
 		return
 	combat_state = combat
-	interaction_text = interaction
+	interaction_action = interaction
 	update_controls()
 
 func update_controls() -> void:
@@ -167,27 +186,33 @@ func update_controls() -> void:
 	place(actions[&"attack"], Vector2.ONE, Rect2(-110, bottom, 88, 54))
 	place(actions[&"bite"], Vector2.ONE, Rect2(-203, bottom, 88, 54))
 	place(actions[&"eat"], Vector2.ONE, Rect2(-110, bottom, 88, 54))
-	place(actions[&"talk"], Vector2.ONE, Rect2(-205, bottom - 62, 110, 54))
+	place(actions[&"talk"], Vector2.ONE, Rect2(-234, bottom - 62, 124, 54))
 	actions[&"attack"].visible = combat_state == &"active"
 	actions[&"bite"].visible = combat_state == &"dazed"
 	actions[&"eat"].visible = combat_state == &"dazed"
-	actions[&"talk"].visible = not interaction_text.is_empty()
-	actions[&"attack"].text = "Attack" if touch_layout else "Attack · J"
-	actions[&"bite"].text = "Bite" if touch_layout else "Bite · K"
-	actions[&"eat"].text = "Eat" if touch_layout else "Eat · E"
-	actions[&"talk"].text = interaction_text if touch_layout else interaction_text + " · F"
+	actions[&"talk"].visible = not interaction_action.is_empty()
+	actions[&"attack"].text = "공격" if touch_layout else "공격 J"
+	actions[&"bite"].text = "물기" if touch_layout else "물기 K"
+	actions[&"eat"].text = "먹기" if touch_layout else "먹기 E"
+	var talk: Button = actions[&"talk"]
+	talk.icon = Ui.icon(interaction_action)
+	talk.text = Ui.action_name(interaction_action) + ("" if touch_layout else " F")
 
 func send_action(action: StringName) -> void:
 	if is_instance_valid(player):
 		player.request_action(action)
 
 func update_stats() -> void:
-	health_text.text = "HP  %d / %d" % [player.health, player.max_health]
+	health_text.text = "체력  %d / %d" % [player.health, player.max_health]
 	health_bar.max_value = player.max_health
 	health_bar.value = player.health
-	attributes.text = "PWR %d   SPD %.0f   Allies %d/%d" % [player.power, player.movement_speed(), companion_count, player.companion_limit()]
-	actions[&"rest"].text = ["Rest", "Sit", "Prone", "Lie"][player.rest_pose]
-	actions[&"crawl"].text = ["Crawl", "Bat", "Wolf"][player.member.race]
+	power_text.text = "힘 %d" % player.power
+	speed_text.text = "속도 %.0f" % player.movement_speed()
+	allies_text.text = "동료 %d/%d" % [companion_count, player.companion_limit()]
+	actions[&"rest"].text = ["휴식", "앉기", "엎드리기", "눕기"][player.rest_pose]
+	actions[&"rest"].icon = Ui.icon([&"rest", &"rest", &"crawl", &"sleep"][player.rest_pose])
+	actions[&"crawl"].text = ["기어가기", "박쥐", "늑대"][player.member.race]
+	actions[&"crawl"].icon = Ui.icon([&"crawl", &"bat", &"wolf"][player.member.race])
 	for action: StringName in [&"run", &"crawl", &"rest"]:
 		var active: bool = player.mode == action
 		var button: Button = actions[action]
@@ -195,31 +220,31 @@ func update_stats() -> void:
 
 func _process(_delta: float) -> void:
 	if is_instance_valid(player):
-		region.text = ("Cottage" if player.inside else Regions.area_name(player.position)) + "  " + clock
+		region.text = ("오두막" if player.inside else Regions.area_name(player.position)) + "  " + clock
 
 func set_clock(value: String) -> void:
 	clock = value
 
 func build_journal() -> void:
-	var journal_button := make_button("Journal", false)
+	var journal_button := make_button("모험 일지", false, &"journal")
 	safe.add_child(journal_button)
 	place(journal_button, Vector2(0.5, 0), Rect2(-69, 70, 138, 40))
 	journal_button.pressed.connect(toggle_journal)
 	journal = make_panel(self, Vector2(0.5, 0.5), Rect2(-220, -173, 440, 346))
 	journal.mouse_filter = Control.MOUSE_FILTER_STOP
 	var title := make_label(journal, Vector2.ZERO, Rect2(20, 12, 344, 28), 22)
-	title.text = "Wanderer's Journal"
+	title.text = "모험 일지"
 	journal_text = RichTextLabel.new()
 	journal_text.add_theme_color_override("default_color", INK)
 	journal_text.add_theme_font_size_override("normal_font_size", 16)
 	journal.add_child(journal_text)
 	place(journal_text, Vector2.ZERO, Rect2(20, 52, 400, 226))
-	var close := make_button("Close", false)
+	var close := make_button("닫기", false, &"close")
 	journal.add_child(close)
 	place(close, Vector2.ZERO, Rect2(349, 11, 72, 35))
 	close.pressed.connect(journal.hide)
-	for entry: Array in [[&"fetch", "Fetch prey", 20], [&"release", "Release last", 157], [&"save", "Save", 294]]:
-		var button := make_button(entry[1], false)
+	for entry: Array in [[&"fetch", "먹잇감 찾기", 20], [&"release", "동료 놓아주기", 157], [&"save", "저장", 294]]:
+		var button := make_button(entry[1], false, entry[0])
 		journal.add_child(button)
 		place(button, Vector2.ZERO, Rect2(entry[2], 290, 126, 38))
 		if entry[0] == &"save":
@@ -237,14 +262,16 @@ func update_journal(eaten: Dictionary, traits: Array, seen: Dictionary, allies: 
 	var names := PackedStringArray()
 	for ally in allies:
 		names.append(ally.title)
-	var traits_text := ", ".join(PackedStringArray(traits)) if not traits.is_empty() else "None yet"
+	var features := PackedStringArray()
+	for key: StringName in traits:
+		features.append(Ui.trait_name(key))
 	var rows := PackedStringArray()
-	rows.append("Companions: " + (", ".join(names) if not names.is_empty() else "None yet"))
-	rows.append("Traits: " + traits_text.capitalize())
-	rows.append("Field guide · %d / %d discovered" % [seen.size(), Inhabitant.DATA.size()])
+	rows.append("동료  ·  " + (", ".join(names) if not names.is_empty() else "아직 없어요"))
+	rows.append("외형 특성  ·  " + (", ".join(features) if not features.is_empty() else "아직 없어요"))
+	rows.append("생명체 도감  ·  %d/%d 발견" % [seen.size(), Inhabitant.DATA.size()])
 	for kind: StringName in Inhabitant.DATA:
 		if seen.get(kind, false) or eaten.has(kind):
-			rows.append("%s   ·   %d eaten" % [Inhabitant.DATA[kind][0], eaten.get(kind, 0)])
+			rows.append("%s   ·   먹은 횟수 %d" % [Inhabitant.DATA[kind][0], eaten.get(kind, 0)])
 	var content := "\n".join(rows)
 	if journal_text.text != content:
 		journal_text.text = content
@@ -286,10 +313,14 @@ func make_label(parent: Control, anchor: Vector2, area: Rect2, font_size: int) -
 	place(label, anchor, area)
 	return label
 
-func make_button(title: String, multitouch: bool) -> Button:
+func make_button(title: String, multitouch: bool, icon_key: StringName) -> Button:
 	var button: Button = ActionButton.new() if multitouch else Button.new()
 	button.text = title
-	button.add_theme_font_size_override("font_size", 16)
+	button.icon = Ui.icon(icon_key)
+	button.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	button.add_theme_constant_override("icon_max_width", 23)
+	button.add_theme_constant_override("h_separation", 4)
+	button.add_theme_font_size_override("font_size", 15)
 	button.add_theme_color_override("font_color", INK)
 	button.add_theme_stylebox_override("normal", Roster.panel(PANEL, 12, EDGE))
 	button.add_theme_stylebox_override("hover", Roster.panel(Color("#365047"), 12, EDGE))

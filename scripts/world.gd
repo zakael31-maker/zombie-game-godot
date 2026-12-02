@@ -92,34 +92,34 @@ func nearby_landmark() -> Dictionary:
 		var door := Cottage.ORIGIN + Cottage.DOOR
 		var bed := Cottage.ORIGIN + Cottage.BED
 		if player.position.distance_to(door) < 54.0:
-			return {"label": "Leave", "anchor": door - Vector2(0, 17)}
+			return {"action": &"leave", "anchor": door - Vector2(0, 17)}
 		if player.position.distance_to(bed) < 66.0:
-			return {"label": "Sleep", "anchor": bed - Vector2(0, 18)}
+			return {"action": &"sleep", "anchor": bed - Vector2(0, 18)}
 		return {}
 	for house: Vector2 in Regions.HOUSES:
 		if player.position.distance_to(house + Vector2(0, 26)) <= 47.0:
-			return {"label": "Enter", "anchor": house - Vector2(0, 28), "house": house}
+			return {"action": &"enter", "anchor": house - Vector2(0, 28), "house": house}
 	for sign_data: Array in Regions.SIGNPOSTS:
 		if player.position.distance_to(sign_data[0]) < 45.0 and player.has_clear_route(sign_data[0]):
-			return {"label": "Read", "anchor": sign_data[0] - Vector2(0, 38), "message": sign_data[1]}
+			return {"action": &"read", "anchor": sign_data[0] - Vector2(0, 38), "message": sign_data[1]}
 	return {}
 
 func use_landmark(context: Dictionary) -> void:
-	match context.label:
-		"Leave":
+	match context.action:
+		&"leave":
 			player.inside = false
 			player.land_at(door_return)
 			set_camera_limits(Regions.BOUNDS)
 			interior.queue_free()
-			encounters.notify("Back outdoors.")
-		"Sleep":
+			encounters.notify("오두막 밖으로 나왔어요.")
+		&"sleep":
 			player.start_bed_rest()
-			encounters.notify("Resting in a bed speeds up recovery.")
-		"Read":
+			encounters.notify("침대에 누우면 체력이 더 빨리 회복돼요.")
+		&"read":
 			encounters.notify(context.message, 5.0)
-		"Enter":
+		&"enter":
 			if player.form() != &"":
-				encounters.notify("Return to your usual form to enter.")
+				encounters.notify("들어가려면 원래 모습으로 돌아오세요.")
 				return
 			door_return = context.house + Vector2(0, 29)
 			interior = Cottage.new()
@@ -129,7 +129,7 @@ func use_landmark(context: Dictionary) -> void:
 			player.outdoor_position = door_return
 			player.land_at(Cottage.ORIGIN + Cottage.DOOR - Vector2(0, 44))
 			set_camera_limits(Rect2(Cottage.ORIGIN, Cottage.ROOM.size))
-			encounters.notify("Safe indoors. Rest in the bed or leave through the door.", 5.0)
+			encounters.notify("오두막 안은 안전해요. 침대에서 쉬거나 문을 통해 나갈 수 있어요.", 5.0)
 
 func set_camera_limits(bounds: Rect2) -> void:
 	var camera: Camera2D = player.get_node("Camera2D")
@@ -151,9 +151,9 @@ func save_progress(show_status := false) -> void:
 	})
 	if result != OK:
 		push_warning("Save failed: %s" % error_string(result))
-		encounters.notify("Could not save progress.")
+		encounters.notify("진행 상황을 저장하지 못했어요.")
 	elif show_status:
-		encounters.notify("Progress saved.")
+		encounters.notify("진행 상황을 저장했어요.")
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:

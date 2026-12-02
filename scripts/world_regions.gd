@@ -7,10 +7,10 @@ const MARSH := Rect2(0, 1060, 1840, 860)
 const MEADOW := Rect2(1840, 1060, 1680, 860)
 const HILLS := Rect2(1920, 0, 1600, 1060)
 const AREAS := [
-	["Lantern Village", VILLAGE, Color("#687454"), Color("#c4bd91")],
-	["Mosswater Marsh", MARSH, Color("#385e58"), Color("#84a4a2")],
-	["Moonflower Meadow", MEADOW, Color("#67794f"), Color("#d0d3a2")],
-	["Briar Hills", HILLS, Color("#665d56"), Color("#b7ada4")],
+	["등불 마을", VILLAGE, Color("#687454"), Color("#c4bd91")],
+	["이끼물 습지", MARSH, Color("#385e58"), Color("#84a4a2")],
+	["달꽃 초원", MEADOW, Color("#67794f"), Color("#d0d3a2")],
+	["가시덤불 언덕", HILLS, Color("#665d56"), Color("#b7ada4")],
 ]
 const ROADS := [
 	[Vector2(0, 565), SPAWN, Vector2(720, 494), Vector2(980, 542), Vector2(1260, 615), Vector2(1490, 537), Vector2(1920, 563), Vector2(2280, 448), Vector2(2660, 420), Vector2(2980, 530), Vector2(3370, 500)],
@@ -31,9 +31,9 @@ const HOUSES := [
 	Vector2(1745, 476), Vector2(1705, 693), Vector2(1305, 825),
 ]
 const SIGNPOSTS := [
-	[Vector2(939, 589), "East: Lantern Village · South: Mosswater Marsh"],
-	[Vector2(1882, 606), "West: Lantern Village · East: Briar Hills"],
-	[Vector2(1767, 1431), "West: Mosswater Marsh · East: Moonflower Meadow"],
+	[Vector2(939, 589), "동쪽은 등불 마을, 남쪽은 이끼물 습지"],
+	[Vector2(1882, 606), "서쪽은 등불 마을, 동쪽은 가시덤불 언덕"],
+	[Vector2(1767, 1431), "서쪽은 이끼물 습지, 동쪽은 달꽃 초원"],
 ]
 const LANTERNS := [
 	Vector2(1168, 637), Vector2(1324, 575), Vector2(1451, 592),
@@ -62,7 +62,7 @@ static func area_index(point: Vector2) -> int:
 
 static func area_name(point: Vector2) -> String:
 	var index := area_index(point)
-	return "Fernwood" if index == -1 else AREAS[index][0]
+	return "고사리 숲" if index == -1 else AREAS[index][0]
 
 static func is_water(point: Vector2) -> bool:
 	for pond: Array in PONDS:

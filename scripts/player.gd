@@ -7,6 +7,7 @@ signal landing_blocked
 signal counter_hit(source: CharacterBody2D)
 signal action_requested(action: StringName)
 
+const Ui = preload("res://scripts/interface_art.gd")
 const Growth = preload("res://scripts/growth.gd")
 const Regions = preload("res://scripts/world_regions.gd")
 const Roster = preload("res://scripts/roster.gd")
@@ -119,10 +120,10 @@ func eat_creature(kind: StringName) -> String:
 	var limit := health_limit()
 	set_stats(health + (2 if member.race == 1 else 0), limit, power, minf(140.0, base_speed + 1.0 + meal[0]))
 	var updated := Growth.unlocked_traits(eaten)
-	var result := "+%.0f Speed · +%d Power · +%d max HP" % [base_speed - previous_speed, meal[1], limit - previous_max]
+	var result := "이동속도 +%.0f · 힘 +%d · 최대 체력 +%d" % [base_speed - previous_speed, meal[1], limit - previous_max]
 	for feature: StringName in updated:
 		if feature not in traits:
-			result += " · New feature: %s" % String(feature).capitalize()
+			result += " · 새 특성: %s" % Ui.trait_name(feature)
 	traits = updated
 	avatar.traits = traits
 	return result
