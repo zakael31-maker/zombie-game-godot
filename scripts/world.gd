@@ -55,8 +55,8 @@ func _ready() -> void:
 	add_child(encounters)
 	var residents: Variant = restore.get("encounters", {})
 	encounters.populate(player, hud, residents if residents is Dictionary else {})
-	encounters.door_handler = use_door
-	encounters.door_hint = door_prompt
+	encounters.landmark_query = nearby_landmark
+	encounters.landmark_action = use_landmark
 	logbook.restore(restore)
 	logbook.reveal(player.position)
 	hud.minimap.explored = logbook.explored
@@ -87,51 +87,49 @@ func update_clock() -> void:
 	lighting.color = Color.WHITE if player.inside else Color.WHITE.lerp(Color("#9295c6"), logbook.night())
 	hud.set_clock(logbook.stamp())
 
-func door_prompt() -> String:
-	if player.riding:
-		return "Mounted · Talk to dismount"
+func nearby_landmark() -> Dictionary:
 	if player.inside:
-		if player.position.distance_to(Cottage.ORIGIN + Cottage.DOOR) < 54.0:
-			return "Cottage door · Talk to leave"
-		if player.position.distance_to(Cottage.ORIGIN + Cottage.BED) < 66.0:
-			return "Bed · Talk to rest"
-		return ""
+		var door := Cottage.ORIGIN + Cottage.DOOR
+		var bed := Cottage.ORIGIN + Cottage.BED
+		if player.position.distance_to(door) < 54.0:
+			return {"label": "Leave", "anchor": door - Vector2(0, 17)}
+		if player.position.distance_to(bed) < 66.0:
+			return {"label": "Sleep", "anchor": bed - Vector2(0, 18)}
+		return {}
 	for house: Vector2 in Regions.HOUSES:
 		if player.position.distance_to(house + Vector2(0, 26)) <= 47.0:
-			return "Cottage door · Talk to enter"
-	return ""
+			return {"label": "Enter", "anchor": house - Vector2(0, 28), "house": house}
+	for sign_data: Array in Regions.SIGNPOSTS:
+		if player.position.distance_to(sign_data[0]) < 45.0 and player.has_clear_route(sign_data[0]):
+			return {"label": "Read", "anchor": sign_data[0] - Vector2(0, 38), "message": sign_data[1]}
+	return {}
 
-func use_door() -> bool:
-	if player.inside:
-		if player.position.distance_to(Cottage.ORIGIN + Cottage.DOOR) < 54.0:
+func use_landmark(context: Dictionary) -> void:
+	match context.label:
+		"Leave":
 			player.inside = false
 			player.land_at(door_return)
 			set_camera_limits(Regions.BOUNDS)
 			interior.queue_free()
 			encounters.notify("Back outdoors.")
-		elif player.position.distance_to(Cottage.ORIGIN + Cottage.BED) < 66.0:
+		"Sleep":
 			player.start_bed_rest()
 			encounters.notify("Resting in a bed speeds up recovery.")
-		else:
-			encounters.notify("F: use the door or rest in the bed when nearby.")
-		return true
-	for house: Vector2 in Regions.HOUSES:
-		if player.position.distance_to(house + Vector2(0, 26)) > 47.0:
-			continue
-		if player.form() != &"":
-			encounters.notify("Return to your usual form to enter.")
-			return true
-		door_return = house + Vector2(0, 29)
-		interior = Cottage.new()
-		interior.z_index = -1
-		add_child(interior)
-		player.inside = true
-		player.outdoor_position = door_return
-		player.land_at(Cottage.ORIGIN + Cottage.DOOR - Vector2(0, 44))
-		set_camera_limits(Rect2(Cottage.ORIGIN, Cottage.ROOM.size))
-		encounters.notify("Safe indoors · F at the bed to rest or at the door to leave.", 5.0)
-		return true
-	return false
+		"Read":
+			encounters.notify(context.message, 5.0)
+		"Enter":
+			if player.form() != &"":
+				encounters.notify("Return to your usual form to enter.")
+				return
+			door_return = context.house + Vector2(0, 29)
+			interior = Cottage.new()
+			interior.z_index = -1
+			add_child(interior)
+			player.inside = true
+			player.outdoor_position = door_return
+			player.land_at(Cottage.ORIGIN + Cottage.DOOR - Vector2(0, 44))
+			set_camera_limits(Rect2(Cottage.ORIGIN, Cottage.ROOM.size))
+			encounters.notify("Safe indoors. Rest in the bed or leave through the door.", 5.0)
 
 func set_camera_limits(bounds: Rect2) -> void:
 	var camera: Camera2D = player.get_node("Camera2D")

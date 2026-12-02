@@ -1,5 +1,6 @@
 extends Node2D
 
+const Cue = preload("res://scripts/interaction_cue.gd")
 const Effect = preload("res://scripts/encounter_effect.gd")
 const Inhabitant = preload("res://scripts/inhabitant.gd")
 const Regions = preload("res://scripts/world_regions.gd")
@@ -15,11 +16,13 @@ var feedback_time := 0.0
 var pending_actions: Array[StringName] = []
 var respawns: Dictionary = {}
 var seen: Dictionary = {}
-var door_handler: Callable
-var door_hint: Callable
+var landmark_query: Callable
+var landmark_action: Callable
+var interaction_cue := Cue.new()
 var mount: CharacterBody2D
 
 func populate(actor: CharacterBody2D, overlay: Control, state: Dictionary = {}) -> void:
+	add_child(interaction_cue)
 	player = actor
 	hud = overlay
 	y_sort_enabled = true
@@ -55,7 +58,8 @@ func populate(actor: CharacterBody2D, overlay: Control, state: Dictionary = {}) 
 	player.fainted.connect(func() -> void: notify("You fainted · waking up shortly.", 4.0))
 	player.counter_hit.connect(assist_player)
 	player.landing_blocked.connect(func() -> void: notify("Find clear ground before landing."))
-	notify("A hare is ahead. Approach it or follow the road east.", 4.5)
+	if state.is_empty() and player.position.distance_squared_to(Regions.SPAWN) < 200.0 * 200.0:
+		notify("A hare is ahead. Approach it or follow the road east.", 4.5)
 
 func spawn_at(index: int) -> void:
 	var spawn: Array = Regions.HABITATS[index]
@@ -122,9 +126,11 @@ func _physics_process(delta: float) -> void:
 	for action in pending_actions:
 		resolve_action(action)
 	pending_actions.clear()
-	var context := talk_context()
+	var context := available_interaction()
+	var label: String = context.get("label", "")
+	interaction_cue.show_at(context.get("anchor", player.position), label + (" · F" if not hud.touch_layout and label != "…" else "") if not label.is_empty() else "")
 	var combat := closest(REACH, false) if not player.inside and player.faint_time == 0.0 else null
-	hud.set_action_context((&"dazed" if combat.subdued else &"active") if combat else &"", context)
+	hud.set_action_context((&"dazed" if combat.subdued else &"active") if combat else &"", "Talk" if label == "…" else label)
 	var target := combat if combat else closest(TALK_REACH, false, true)
 	if target != nearby:
 		if is_instance_valid(nearby):
@@ -136,7 +142,7 @@ func _physics_process(delta: float) -> void:
 			nearby.queue_redraw()
 	feedback_time = maxf(0.0, feedback_time - delta)
 	if feedback_time <= 0.0:
-		var hint: String = door_hint.call() if door_hint.is_valid() else ""
+		var hint := ""
 		if nearby and hint.is_empty():
 			if nearby.subdued:
 				hint = "%s is dazed · Bite to recruit or Eat to grow" % nearby.title
@@ -150,22 +156,22 @@ func _physics_process(delta: float) -> void:
 				hint = "%s · %.1f HP" % [nearby.title, nearby.health]
 		hud.set_encounter_message(hint)
 
-func talk_context() -> String:
+func available_interaction() -> Dictionary:
 	if player.faint_time > 0.0:
-		return ""
+		return {}
 	if player.riding:
-		return "Dismount"
-	var prompt: String = door_hint.call() if door_hint.is_valid() else ""
-	if player.inside:
-		if prompt.begins_with("Bed"):
-			return "Sleep"
-		return "Leave" if not prompt.is_empty() else ""
-	if not prompt.is_empty():
-		return "Enter"
+		return {"label": "Dismount", "anchor": player.position - Vector2(0, 68)}
+	var landmark: Dictionary = landmark_query.call() if landmark_query.is_valid() else {}
+	if player.inside or not landmark.is_empty():
+		return landmark
 	var candidate := closest(54.0, false, true)
 	if candidate and candidate.kind == &"horse":
-		return "Mount"
-	return "Talk" if closest(TALK_REACH, true) else ""
+		return {"label": "Mount", "anchor": candidate.position - Vector2(0, 42), "actor": candidate}
+	var resident := closest(TALK_REACH, true)
+	if resident:
+		var label := "…" if resident.conversation_time > 0.0 else "Talk"
+		return {"label": label, "anchor": resident.position - Vector2(0, 47), "actor": resident}
+	return {}
 
 func play_effect(at: Vector2, cue: StringName) -> void:
 	var effect := Effect.new()
@@ -179,7 +185,7 @@ func closest(distance: float, residents_only: bool, include_horse := false) -> C
 	for inhabitant in population:
 		if inhabitant.kind == &"horse" and (not include_horse or inhabitant.ridden):
 			continue
-		if inhabitant.ally_slot >= 0 or is_instance_valid(inhabitant.carrier) or (residents_only and (not inhabitant.is_resident() or inhabitant.subdued)):
+		if inhabitant.ally_slot >= 0 or is_instance_valid(inhabitant.carrier) or (residents_only and (not inhabitant.is_resident() or inhabitant.subdued or inhabitant.alert)):
 			continue
 		var near_distance := player.position.distance_squared_to(inhabitant.position)
 		if near_distance < best_range and player.has_clear_route(inhabitant.position):
@@ -205,11 +211,8 @@ func dismount_horse() -> void:
 	player.set_riding(false)
 
 func resolve_action(action: StringName) -> void:
-	if action == &"talk" and is_instance_valid(mount):
-		dismount_horse()
-		notify("Dismounted.")
-		return
-	if action == &"talk" and door_handler.is_valid() and door_handler.call():
+	if action == &"talk":
+		talk_or_interact()
 		return
 	if player.inside:
 		notify("The cottage is a safe place to rest.")
@@ -219,21 +222,6 @@ func resolve_action(action: StringName) -> void:
 		return
 	if action == &"release":
 		release_ally()
-		return
-	if action == &"talk":
-		var candidate := closest(54.0, false, true)
-		if candidate and candidate.kind == &"horse":
-			if player.form() != &"":
-				notify("Return to your usual form before riding.")
-				return
-			mount_horse(candidate)
-			notify("Mounted · Talk to dismount; Run to gallop.")
-			return
-		var resident := closest(TALK_REACH, true)
-		if resident:
-			notify("%s: %s" % [resident.title, resident.dialogue], 5.0)
-		else:
-			notify("Move closer to a villager to talk.")
 		return
 	var target := closest(REACH, false)
 	if not target:
@@ -266,6 +254,28 @@ func resolve_action(action: StringName) -> void:
 			target.queue_free()
 			respawns[target.spawn_index] = 45.0
 			notify(player.eat_creature(target.kind), 4.0)
+
+func talk_or_interact() -> void:
+	var context := available_interaction()
+	match context.get("label", ""):
+		"Dismount":
+			dismount_horse()
+			notify("Dismounted.")
+		"Mount":
+			if player.form() != &"":
+				notify("Return to your usual form before riding.")
+			else:
+				mount_horse(context.actor)
+				notify("Mounted · Talk to dismount; Run to gallop.")
+		"Talk", "…":
+			var resident: CharacterBody2D = context.actor
+			resident.begin_conversation()
+			notify("%s: %s" % [resident.title, resident.dialogue], 5.0)
+		"":
+			notify("Use the door or bed when nearby." if player.inside else "Move closer to a villager to talk.")
+		_:
+			if landmark_action.is_valid():
+				landmark_action.call(context)
 
 func recover_player() -> void:
 	dismount_horse()

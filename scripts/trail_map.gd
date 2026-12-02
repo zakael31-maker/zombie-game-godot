@@ -3,6 +3,8 @@ extends Node2D
 const GROUND := preload("res://art/terrain/fernwood/ground.png")
 const EDGE_SHADER := preload("res://art/terrain/fernwood/edges.gdshader")
 const PROPS := preload("res://art/terrain/fernwood/props.png")
+const Landmark = preload("res://scripts/trail_landmark.gd")
+const Coverage = preload("res://scripts/terrain_coverage.gd")
 const Regions = preload("res://scripts/world_regions.gd")
 const BOUNDS := Regions.BOUNDS
 const SPAWN := Regions.SPAWN
@@ -18,7 +20,7 @@ var prop_textures: Array[AtlasTexture] = []
 
 func _ready() -> void:
 	build_ground()
-	decorate_fernwood()
+	decorate_terrain()
 	for column in 5:
 		var region := AtlasTexture.new()
 		region.atlas = PROPS
@@ -26,6 +28,10 @@ func _ready() -> void:
 		region.filter_clip = true
 		prop_textures.append(region)
 	place_props()
+	for point: Vector2 in Regions.LANTERNS:
+		add_landmark(point, false)
+	for sign_data: Array in Regions.SIGNPOSTS:
+		add_landmark(sign_data[0], true)
 	var w := BOUNDS.size.x
 	var h := BOUNDS.size.y
 	add_box(Vector2(-20, h / 2), Vector2(40, h + 80))
@@ -40,57 +46,52 @@ func build_ground() -> void:
 	atlas.texture = GROUND
 	atlas.texture_region_size = TILE_SIZE
 	for index in 8:
-		var tile := Vector2i(index, 0)
-		atlas.create_tile(tile)
-		for area in Regions.AREAS.size():
-			var variant := atlas.create_alternative_tile(tile)
-			atlas.get_tile_data(tile, variant).modulate = Regions.AREAS[area][3]
+		atlas.create_tile(Vector2i(index, 0))
 	var source := tiles.add_source(atlas)
 	ground.tile_set = tiles
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 21
 	var grid := Vector2i(BOUNDS.size) / TILE_SIZE
 	for y in grid.y:
-		var water_start := -1
-		for x in range(grid.x + 1):
+		for x in grid.x:
 			var cell := Vector2i(x, y)
 			var point := ground.map_to_local(cell)
-			var water := x < grid.x and Regions.is_water(point)
-			var water_grid := water and point.distance_squared_to(Regions.POND) >= Regions.POND_RADIUS * Regions.POND_RADIUS
-			if water_grid and water_start == -1:
-				water_start = x
-			elif not water_grid and water_start != -1:
-				var width := (x - water_start) * TILE_SIZE.x
-				var edge := Vector2(water_start, y) * Vector2(TILE_SIZE)
-				add_box(edge + Vector2(width * 0.5, TILE_SIZE.y * 0.5), Vector2(width, TILE_SIZE.y), true)
-				water_start = -1
-			if x == grid.x:
-				break
 			var tile := rng.randi_range(0, 3)
-			if water:
+			if Regions.is_water(point):
 				tile = rng.randi_range(6, 7)
 			elif near_road(point, 43):
 				tile = rng.randi_range(4, 5)
-			ground.set_cell(cell, source, Vector2i(tile, 0), Regions.area_index(point) + 1)
+			ground.set_cell(cell, source, Vector2i(tile, 0))
 
-func decorate_fernwood() -> void:
+func decorate_terrain() -> void:
 	var surface := ShaderMaterial.new()
 	surface.shader = EDGE_SHADER
 	surface.set_shader_parameter("ground_atlas", GROUND)
-	surface.set_shader_parameter("pond", Regions.POND)
-	surface.set_shader_parameter("pond_radius", Regions.POND_RADIUS)
-	var segments := PackedVector4Array()
-	for road: int in range(2):
-		var limit := 4 if road == 0 else 2
-		for index in limit:
-			var start: Vector2 = Regions.ROADS[road][index]
-			var finish: Vector2 = Regions.ROADS[road][index + 1]
-			segments.append(Vector4(start.x, start.y, finish.x, finish.y))
-	surface.set_shader_parameter("road_segments", segments)
+	surface.set_shader_parameter("coverage", Coverage.texture())
+	surface.set_shader_parameter("world_size", BOUNDS.size)
+	var districts := PackedVector4Array()
+	var tints := PackedVector3Array()
+	for entry: Array in Regions.AREAS:
+		var area: Rect2 = entry[1]
+		var tint: Color = entry[3]
+		districts.append(Vector4(area.position.x, area.position.y, area.end.x, area.end.y))
+		tints.append(Vector3(tint.r, tint.g, tint.b))
+	surface.set_shader_parameter("districts", districts)
+	surface.set_shader_parameter("district_tints", tints)
 	ground.material = surface
-	var pond := CircleShape2D.new()
-	pond.radius = Regions.POND_RADIUS
-	add_obstacle(Regions.POND, pond, true)
+	for bed: Array in Regions.PONDS:
+		var radii: Vector2 = bed[1]
+		if is_equal_approx(radii.x, radii.y):
+			var circle := CircleShape2D.new()
+			circle.radius = radii.x
+			add_obstacle(bed[0], circle, true)
+		else:
+			var border := PackedVector2Array()
+			for vertex in 64:
+				border.append(Vector2.from_angle(vertex * TAU / 64.0) * radii)
+			var ellipse := ConvexPolygonShape2D.new()
+			ellipse.points = border
+			add_obstacle(bed[0], ellipse, true)
 
 func place_props() -> void:
 	for point: Vector2 in Regions.HOUSES:
@@ -134,6 +135,12 @@ func near_road(point: Vector2, distance: float) -> bool:
 			if nearest.distance_squared_to(point) < distance * distance:
 				return true
 	return false
+
+func add_landmark(point: Vector2, is_sign: bool) -> void:
+	var landmark := Landmark.new()
+	landmark.position = point
+	landmark.is_sign = is_sign
+	props.add_child(landmark)
 
 func add_prop(column: int, at: Vector2) -> void:
 	var prop := Sprite2D.new()

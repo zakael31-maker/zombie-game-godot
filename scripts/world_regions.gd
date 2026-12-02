@@ -30,6 +30,15 @@ const HOUSES := [
 	Vector2(1380, 436), Vector2(1591, 449), Vector2(1478, 795),
 	Vector2(1745, 476), Vector2(1705, 693), Vector2(1305, 825),
 ]
+const SIGNPOSTS := [
+	[Vector2(939, 589), "East: Lantern Village · South: Mosswater Marsh"],
+	[Vector2(1882, 606), "West: Lantern Village · East: Briar Hills"],
+	[Vector2(1767, 1431), "West: Mosswater Marsh · East: Moonflower Meadow"],
+]
+const LANTERNS := [
+	Vector2(1168, 637), Vector2(1324, 575), Vector2(1451, 592),
+	Vector2(1533, 511), Vector2(1628, 619), Vector2(1815, 514),
+]
 const HABITATS := [
 	[&"hare", Vector2(555, 608)], [&"hare", Vector2(690, 567)], [&"deer", Vector2(860, 418)],
 	[&"fox", Vector2(1060, 690)], [&"deer", Vector2(525, 344)], [&"hare", Vector2(350, 443)],

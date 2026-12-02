@@ -4,8 +4,11 @@ const HorseArt = preload("res://scripts/horse_art.gd")
 const ART := preload("res://art/characters/inhabitants.png")
 const ART_ORDER := [&"hare", &"deer", &"fox", &"frog", &"boar", &"sheep", &"mira", &"oren", &"elara", &"rowan"]
 const CELL := 96
+const RESIDENT_ART := preload("res://art/characters/resident_steps.png")
+const RESIDENT_ORDER := [&"mira", &"oren", &"elara", &"rowan"]
 const HOP_ART := preload("res://art/characters/hare_hop.png")
 static var hop_frames: Array[AtlasTexture] = []
+static var resident_frames: Dictionary = {}
 
 static var textures: Dictionary = {}
 
@@ -46,6 +49,7 @@ var marked := false
 var alert := false
 var retaliation := 0.0
 var decision_timer := 0.0
+var conversation_time := 0.0
 var goal := Vector2.ZERO
 var stride := 0.0
 var moving := false
@@ -84,6 +88,16 @@ func configure(species: StringName, at: Vector2, actor: CharacterBody2D, seed_va
 			atlas.region = Rect2(frame * CELL, 0, CELL, CELL)
 			atlas.filter_clip = true
 			hop_frames.append(atlas)
+	if is_resident() and not resident_frames.has(kind):
+		var frames: Array[AtlasTexture] = []
+		var column := RESIDENT_ORDER.find(kind)
+		for row in 2:
+			var atlas := AtlasTexture.new()
+			atlas.atlas = RESIDENT_ART
+			atlas.region = Rect2(column * CELL, row * CELL, CELL, CELL)
+			atlas.filter_clip = true
+			frames.append(atlas)
+		resident_frames[kind] = frames
 	collision_layer = 2
 	collision_mask = 5
 	motion_mode = MOTION_MODE_FLOATING
@@ -96,7 +110,17 @@ func configure(species: StringName, at: Vector2, actor: CharacterBody2D, seed_va
 func is_resident() -> bool:
 	return not dialogue.is_empty()
 
+func begin_conversation() -> void:
+	conversation_time = 4.0
+	velocity = Vector2.ZERO
+	moving = false
+	stride = 0.0
+	if absf(player.position.x - position.x) > 2.0:
+		facing = signf(player.position.x - position.x)
+	queue_redraw()
+
 func receive_hit(amount: float) -> void:
+	conversation_time = 0.0
 	hit_time = 0.22
 	impact = player.position.direction_to(position)
 	health = maxf(0.0, health - amount)
@@ -167,6 +191,11 @@ func _physics_process(delta: float) -> void:
 	var distance := position.distance_to(player.position)
 	if ally_slot == -1 and distance > 920.0:
 		return
+	if conversation_time > 0.0:
+		conversation_time = maxf(0.0, conversation_time - delta)
+		if position.distance_to(player.position) < 135.0:
+			return
+		conversation_time = 0.0
 	retaliation = maxf(0.0, retaliation - delta)
 	decision_timer -= delta
 	var direction := Vector2.ZERO
@@ -225,7 +254,13 @@ func _draw() -> void:
 		return
 	var hop_frame := mini(3, int(stride / TAU * 4.0))
 	var hopping := kind == &"hare" and moving and not subdued and not hop_frames.is_empty()
-	var bob: float = [0.0, -3.0, -6.0, -2.0][hop_frame] if hopping else -roundf(absf(sin(stride)) * 2.0)
+	var walking_resident := is_resident() and moving and not subdued
+	var current_art := texture
+	if hopping:
+		current_art = hop_frames[hop_frame]
+	elif walking_resident:
+		current_art = resident_frames[kind][hop_frame % 2]
+	var bob: float = [0.0, -3.0, -6.0, -2.0][hop_frame] if hopping else -roundf(absf(sin(stride)) * (1.0 if walking_resident else 2.0))
 	draw_set_transform(Vector2(0, 2), 0, Vector2(1.0, 0.35))
 	draw_circle(Vector2.ZERO, 12.0, Color("#18282791"))
 	if marked:
@@ -238,7 +273,7 @@ func _draw() -> void:
 	if kind == &"horse":
 		HorseArt.draw_on(self, stride)
 	else:
-		draw_texture_rect(hop_frames[hop_frame] if hopping else texture, Rect2(-24, -44, 48, 48), false, tint)
+		draw_texture_rect(current_art, Rect2(-24, -44, 48, 48), false, tint)
 	draw_set_transform(Vector2.ZERO)
 	if startle_time > 0.0 and not subdued and hit_time <= 0.0:
 		draw_rect(Rect2(-1, -37, 2, 6), Color("#ffe2a2"))
