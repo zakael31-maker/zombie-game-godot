@@ -1,6 +1,8 @@
 extends Node2D
 
 const Sheets = preload("res://scripts/sprite_library.gd")
+const TURN_MARGIN := PI / 8.0 + PI / 36.0
+const GAITS := [&"walk", &"run", &"crawl"]
 
 var member: Dictionary
 var heading := 1.0
@@ -23,9 +25,11 @@ func load_member_art() -> void:
 		sprite.sprite_frames = Sheets.get_frames(member.id)
 	present(&"idle", Vector2.ZERO, 0.0)
 
-func present(action: StringName, direction: Vector2, delta: float) -> void:
+func present(action: StringName, direction: Vector2, delta: float, pace := 1.0) -> void:
 	if direction.length_squared() > 0.001:
-		facing = Sheets.facing_from_vector(direction)
+		var previous_direction := Vector2.DOWN.rotated(facing * PI / 4.0)
+		if absf(previous_direction.angle_to(direction)) > TURN_MARGIN:
+			facing = Sheets.facing_from_vector(direction)
 		if absf(direction.x) > 0.001:
 			heading = signf(direction.x)
 	var clip := Sheets.key(action, facing)
@@ -37,10 +41,26 @@ func present(action: StringName, direction: Vector2, delta: float) -> void:
 	using_sheet = sprite.sprite_frames != null and sprite.sprite_frames.has_animation(clip)
 	sprite.visible = using_sheet
 	if using_sheet:
-		if sprite.animation != clip or (not sprite.is_playing() and sprite.frame == 0):
+		var resolution := sprite.sprite_frames.get_frame_texture(clip, 0).get_width() / float(Sheets.CELL.x)
+		var display_scale := Vector2.ONE / resolution
+		if sprite.scale != display_scale:
+			sprite.scale = display_scale
+			sprite.offset = Vector2(-32, 0) * resolution
+		var moving_clip := clip.get_slice("_", 0) in GAITS
+		var rate := clampf(pace, 0.45, 1.2) if moving_clip else 1.0
+		if sprite.animation != clip:
+			var previous_clip := sprite.animation
+			var phase := 0.0
+			if moving_clip and previous_clip.get_slice("_", 0) in GAITS and sprite.sprite_frames.has_animation(previous_clip):
+				phase = (sprite.frame + sprite.frame_progress) / sprite.sprite_frames.get_frame_count(previous_clip)
 			sprite.play(clip)
+			var frame_position := phase * sprite.sprite_frames.get_frame_count(clip)
+			sprite.set_frame_and_progress(floori(frame_position), fposmod(frame_position, 1.0))
+		elif not sprite.is_playing() and sprite.frame == 0:
+			sprite.play(clip)
+		sprite.speed_scale = rate
 	else:
-		walking = action in [&"walk", &"crawl", &"run"]
+		walking = action in GAITS
 		stride = stride + delta * 15.0 if walking else 0.0
 	queue_redraw()
 
@@ -48,7 +68,12 @@ func restart_clip() -> void:
 	sprite.stop()
 
 func _draw() -> void:
-	if member.is_empty() or using_sheet:
+	if member.is_empty():
+		return
+	if using_sheet:
+		if sprite.scale.x < 1.0:
+			draw_set_transform(Vector2(0, 1), 0, Vector2(1.0, 0.33))
+			draw_circle(Vector2.ZERO, 11, Color("#18242180"), true, -1, true)
 		return
 	draw_set_transform(Vector2(0, 4), 0, Vector2(1.0, 0.43))
 	draw_circle(Vector2.ZERO, 16, Color("#263b36a0"), true, -1, true)

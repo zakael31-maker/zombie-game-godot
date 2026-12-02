@@ -28,9 +28,11 @@ static func get_frames(character_id: String) -> SpriteFrames:
 		var clip: Array = CLIPS[action]
 		var count: int = clip[0]
 		var expected := Vector2i(CELL.x * count, CELL.y * DIRECTIONS.size())
-		if not sheet or Vector2i(sheet.get_size()) != expected:
-			push_warning("%s must be %s pixels" % [path, expected])
+		var size := Vector2i(sheet.get_size()) if sheet else Vector2i.ZERO
+		if size != expected and size != expected * 2:
+			push_warning("%s must be %s or %s pixels" % [path, expected, expected * 2])
 			continue
+		var cell := CELL * (2 if size == expected * 2 else 1)
 		for row in DIRECTIONS.size():
 			var animation := key(action, row)
 			frames.add_animation(animation)
@@ -39,7 +41,7 @@ static func get_frames(character_id: String) -> SpriteFrames:
 			for column in count:
 				var frame := AtlasTexture.new()
 				frame.atlas = sheet
-				frame.region = Rect2(Vector2i(column, row) * CELL, CELL)
+				frame.region = Rect2(Vector2i(column, row) * cell, cell)
 				frame.filter_clip = true
 				frames.add_frame(animation, frame)
 	cache[character_id] = frames

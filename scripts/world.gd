@@ -18,6 +18,8 @@ func _ready() -> void:
 	player.member = member
 	player.stick = hud.stick
 	var camera := player.get_node("Camera2D") as Camera2D
+	if OS.has_feature("pc"):
+		camera.zoom = Vector2.ONE * (4.0 / 3.0)
 	camera.limit_left = 0
 	camera.limit_top = 0
 	camera.limit_right = int(TrailMap.BOUNDS.end.x)

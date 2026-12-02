@@ -5,9 +5,14 @@ config/name="Little Nightkin"
 run/main_scene="res://scenes/select.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
 
+[autoload]
+DesktopDisplay="*res://scripts/desktop_display.gd"
+
 [display]
 window/size/viewport_width=960
 window/size/viewport_height=540
+window/size/window_width_override=1440
+window/size/window_height_override=810
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=0
