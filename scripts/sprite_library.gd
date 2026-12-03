@@ -1,6 +1,7 @@
 extends RefCounted
 ## Loads shared directional animations from the art contract in ART_SPEC.md.
 
+const RosterArt = preload("res://scripts/roster_art.gd")
 const CELL := Vector2i(64, 64)
 const DIRECTIONS := [&"s", &"sw", &"w", &"nw", &"n", &"ne", &"e", &"se"]
 const CLIPS := {
@@ -21,11 +22,13 @@ static func get_frames(character_id: String) -> SpriteFrames:
 	var frames := SpriteFrames.new()
 	frames.remove_animation(&"default")
 	for action: StringName in CLIPS:
+		var clip: Array = CLIPS[action]
 		var path := "res://art/characters/%s/%s.png" % [character_id, action]
 		if not ResourceLoader.exists(path, "Texture2D"):
+			if RosterArt.supports(character_id):
+				add_roster_clip(frames, character_id, action, clip)
 			continue
 		var sheet := load(path) as Texture2D
-		var clip: Array = CLIPS[action]
 		var count: int = clip[0]
 		var expected := Vector2i(CELL.x * count, CELL.y * DIRECTIONS.size())
 		var size := Vector2i(sheet.get_size()) if sheet else Vector2i.ZERO
@@ -46,6 +49,16 @@ static func get_frames(character_id: String) -> SpriteFrames:
 				frames.add_frame(animation, frame)
 	cache[character_id] = frames
 	return frames
+
+static func add_roster_clip(frames: SpriteFrames, character_id: String, action: StringName, clip: Array) -> void:
+	for direction in DIRECTIONS.size():
+		var animation := key(action, direction)
+		frames.add_animation(animation)
+		frames.set_meta(animation, true)
+		frames.set_animation_speed(animation, clip[1])
+		frames.set_animation_loop(animation, clip[2])
+		for pose: int in RosterArt.POSES[action]:
+			frames.add_frame(animation, RosterArt.frame(character_id, direction, pose))
 
 static func key(action: StringName, direction: int) -> StringName:
 	return StringName("%s_%s" % [action, DIRECTIONS[direction]])

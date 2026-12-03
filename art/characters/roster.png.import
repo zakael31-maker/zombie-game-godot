@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dsmc4x0cq0rgx"
-path="res://.godot/imported/run.png-ac692ce1ae8c9e2d96211591e5d38a52.ctex"
+uid="uid://dr6iau70oh5gn"
+path="res://.godot/imported/roster.png-d1934324c7d20c602576af9c7bd6ae12.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/characters/sprout/run.png"
-dest_files=["res://.godot/imported/run.png-ac692ce1ae8c9e2d96211591e5d38a52.ctex"]
+source_file="res://art/characters/roster.png"
+dest_files=["res://.godot/imported/roster.png-d1934324c7d20c602576af9c7bd6ae12.ctex"]
 
 [params]
 

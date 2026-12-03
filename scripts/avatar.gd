@@ -1,6 +1,7 @@
 extends Node2D
 
-const HorseArt = preload("res://scripts/horse_art.gd")
+const FormArt = preload("res://scripts/form_art.gd")
+const RosterArt = preload("res://scripts/roster_art.gd")
 const Sheets = preload("res://scripts/sprite_library.gd")
 const TURN_MARGIN := PI / 8.0 + PI / 36.0
 const GAITS := [&"walk", &"run", &"crawl"]
@@ -12,7 +13,8 @@ var rest_pose := 0
 var mounted := false
 var gesture_time := 0.0
 var previous_gesture: StringName = &""
-var wing_time := 0.0
+var animal_phase := 0.0
+var motion_action: StringName = &"idle"
 var heading := 1.0
 var stride := 0.0
 var facing := 0
@@ -40,7 +42,10 @@ func present(action: StringName, direction: Vector2, delta: float, pace := 1.0) 
 			facing = Sheets.facing_from_vector(direction)
 		if absf(direction.x) > 0.001:
 			heading = signf(direction.x)
-	var clip := Sheets.key(action, facing)
+	motion_action = action
+	var seated := mounted and action in GAITS
+	var chosen := &"idle" if seated else action
+	var clip := Sheets.key(chosen, facing)
 	if sprite.sprite_frames and not sprite.sprite_frames.has_animation(clip):
 		if action == &"run":
 			clip = Sheets.key(&"walk", facing)
@@ -48,6 +53,8 @@ func present(action: StringName, direction: Vector2, delta: float, pace := 1.0) 
 			clip = Sheets.key(&"idle", facing)
 	using_sheet = sprite.sprite_frames != null and sprite.sprite_frames.has_animation(clip)
 	sprite.visible = using_sheet and form == &""
+	var dressed := using_sheet and sprite.sprite_frames.has_meta(clip)
+	sprite.flip_h = dressed and RosterArt.mirrored(facing)
 	if action != previous_gesture:
 		gesture_time = 0.0
 		previous_gesture = action
@@ -55,11 +62,17 @@ func present(action: StringName, direction: Vector2, delta: float, pace := 1.0) 
 	var lunge := Vector2.ZERO
 	if (action == &"attack" or action == &"eat") and gesture_time < 0.25:
 		lunge = Vector2.DOWN.rotated(facing * PI / 4.0) * sin(gesture_time / 0.25 * PI) * 5.0
-	sprite.position = Vector2(0, -73.0 if mounted else -56.0) + lunge
-	wing_time = fposmod(wing_time + delta * 15.0, TAU)
+	var posture := 0.81 if mounted else 1.0
+	if dressed and rest_pose > 0:
+		posture = [1.0, 0.83, 0.64, 0.55][rest_pose]
+	elif dressed and action == &"crawl":
+		posture = 0.68
+	sprite.position = Vector2(0, -56.0 * posture - (21.0 if mounted else 0.0)) + lunge
+	var cycle_rate := 17.0 if form == &"bat" else clampf(pace * 14.0, 4.0, 26.0)
+	animal_phase = fposmod(animal_phase + delta * cycle_rate, TAU)
 	if using_sheet:
 		var resolution := sprite.sprite_frames.get_frame_texture(clip, 0).get_width() / float(Sheets.CELL.x)
-		var display_scale := Vector2.ONE / resolution
+		var display_scale := Vector2(1.0, posture) / resolution
 		if sprite.scale != display_scale:
 			sprite.scale = display_scale
 			sprite.offset = Vector2(-32, 0) * resolution
@@ -93,7 +106,7 @@ func _draw() -> void:
 		return
 	if mounted:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2(heading, 1.0))
-		HorseArt.draw_on(self, wing_time if action_moving() else 0.0)
+		FormArt.draw_on(self, &"horse", animal_phase, motion_action in GAITS, motion_action == &"run")
 		draw_set_transform(Vector2(0, -17))
 	draw_traits()
 	if using_sheet:
@@ -127,9 +140,6 @@ func _draw() -> void:
 	draw_circle(Vector2(7, -6), 1.8, ink, true, -1, true)
 	draw_arc(Vector2(2, -2), 3, 0, PI, 12, ink, 1.2, true)
 
-func action_moving() -> bool:
-	return sprite.animation.begins_with("walk") or sprite.animation.begins_with("run") if using_sheet else walking
-
 func draw_traits() -> void:
 	if &"ears" in traits or &"antlers" in traits:
 		for side in [-1, 1]:
@@ -142,19 +152,7 @@ func draw_traits() -> void:
 		draw_circle(Vector2(-11 * heading, -14), 3.0, Color("#d9bd94"))
 
 func draw_form() -> void:
-	var coat := Color("#58536b") if form == &"bat" else Color("#a9a3ae")
-	if form == &"bat":
-		var flap := 6.0 * sin(wing_time)
-		for side in [-1, 1]:
-			draw_colored_polygon(PackedVector2Array([Vector2(0, -22), Vector2(side * 20, -24 + flap), Vector2(side * 13, -12 + flap), Vector2(side * 7, -17)]), coat)
-		draw_circle(Vector2(0, -21), 6.0, Color("#353241"))
-		draw_circle(Vector2(3, -23), 1.5, Color("#f4bb87"))
-	else:
-		draw_set_transform(Vector2(0, -4), 0.0, Vector2(heading, 1.0))
-		draw_circle(Vector2(-2, -8), 12.0, coat.darkened(0.23))
-		draw_circle(Vector2(10, -13), 8.0, coat)
-		draw_colored_polygon(PackedVector2Array([Vector2(4, -17), Vector2(7, -27), Vector2(12, -18)]), coat)
-		draw_line(Vector2(-9, -8), Vector2(-22, -15), coat, 5.0, true)
-		for side in [-1, 1]:
-			var step: float = sin(wing_time) * side * 3.0
-			draw_line(Vector2(side * 7, -7), Vector2(side * 8 + step, 2), coat.darkened(0.3), 4.0, true)
+	draw_set_transform(Vector2(0, 2), 0.0, Vector2(1.0, 0.38))
+	draw_circle(Vector2.ZERO, 13 if form == &"bat" else 21, Color("#18242166"), true, -1, true)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(heading, 1.0))
+	FormArt.draw_on(self, form, animal_phase, motion_action in GAITS)

@@ -11,6 +11,7 @@ const Roster = preload("res://scripts/roster.gd")
 const Joystick = preload("res://scripts/joystick.gd")
 const ActionButton = preload("res://scripts/action_button.gd")
 const Minimap = preload("res://scripts/trail_minimap.gd")
+const RosterArt = preload("res://scripts/roster_art.gd")
 const Avatar = preload("res://scenes/avatar.tscn")
 const INK := Color("#ebedd4")
 const PANEL := Color("#1b302ceb")
@@ -72,6 +73,8 @@ func bind_player(body: CharacterBody2D) -> void:
 	var portrait_path := "res://art/characters/%s/portrait.png" % player.member.id
 	if ResourceLoader.exists(portrait_path, "Texture2D"):
 		portrait.texture = load(portrait_path)
+	elif RosterArt.supports(player.member.id):
+		portrait.texture = RosterArt.portrait(player.member.id)
 	else:
 		var fallback := Avatar.instantiate()
 		fallback.configure(player.member)

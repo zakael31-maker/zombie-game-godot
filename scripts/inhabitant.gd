@@ -1,6 +1,6 @@
 extends CharacterBody2D
 
-const HorseArt = preload("res://scripts/horse_art.gd")
+const FormArt = preload("res://scripts/form_art.gd")
 const ART := preload("res://art/characters/inhabitants.png")
 const ART_ORDER := [&"hare", &"deer", &"fox", &"frog", &"boar", &"sheep", &"mira", &"oren", &"elara", &"rowan"]
 const CELL := 96
@@ -272,7 +272,7 @@ func _draw() -> void:
 	if hit_time > 0.0:
 		tint = tint.lerp(Color("#ff997c"), hit_time / 0.22 * 0.64)
 	if kind == &"horse":
-		HorseArt.draw_on(self, stride)
+		FormArt.draw_on(self, &"horse", stride, moving, startled)
 	else:
 		draw_texture_rect(current_art, Rect2(-24, -44, 48, 48), false, tint)
 	draw_set_transform(Vector2.ZERO)
