@@ -104,17 +104,23 @@ func place_props() -> void:
 		add_prop(2, point)
 	for point in [Vector2(708, 864), Vector2(873, 714), Vector2(903, 793)]:
 		add_prop(3, point)
+	populate_props(Regions.ORIGINAL_BOUNDS, 900, 703, true)
+	populate_props(Regions.PLATEAU, 220, 704)
+	populate_props(Regions.LAKESHORE, 220, 705)
+	populate_props(Regions.FIELDS, 350, 706)
+
+func populate_props(area: Rect2, attempts: int, seed_value: int, original := false) -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 703
+	rng.seed = seed_value
 	var solid_positions: Array[Vector2] = []
-	for attempt in 900:
-		var point := Vector2(rng.randi_range(40, int(BOUNDS.end.x) - 40), rng.randi_range(80, int(BOUNDS.end.y) - 40))
-		if Regions.is_water(point) or near_road(point, 64):
+	for attempt in attempts:
+		var point := Vector2(rng.randi_range(int(area.position.x) + 40, int(area.end.x) - 40), rng.randi_range(int(area.position.y) + 80, int(area.end.y) - 40))
+		if Regions.is_water(point) or near_road(point, 64, Regions.ORIGINAL_ROADS if original else Regions.ROADS):
 			continue
 		var kind := rng.randi_range(0, 3)
-		if Regions.MEADOW.has_point(point):
+		if Regions.MEADOW.has_point(point) or area == Regions.FIELDS:
 			kind = rng.randi_range(1, 3)
-		elif Regions.HILLS.has_point(point) and rng.randf() < 0.5:
+		elif (Regions.HILLS.has_point(point) or area == Regions.PLATEAU) and rng.randf() < 0.5:
 			kind = 1
 		if Regions.VILLAGE.has_point(point) and kind != 2:
 			continue
@@ -124,15 +130,18 @@ func place_props() -> void:
 			continue
 		if solid_positions.any(func(other: Vector2) -> bool: return other.distance_to(point) < 54):
 			continue
-		add_prop(kind, point)
 		if kind == 0 or kind == 1:
 			solid_positions.append(point)
+		if original and near_road(point, 64, Regions.NEW_ROADS):
+			continue
+		add_prop(kind, point)
+		if kind == 0 or kind == 1:
 			var circle := CircleShape2D.new()
 			circle.radius = 15.0 if kind == 0 else 18.0
 			add_obstacle(point - Vector2(0, 4), circle, kind == 0)
 
-func near_road(point: Vector2, distance: float) -> bool:
-	for road: Array in Regions.ROADS:
+func near_road(point: Vector2, distance: float, roads: Array = Regions.ROADS) -> bool:
+	for road: Array in roads:
 		for i in range(1, road.size()):
 			var nearest := Geometry2D.get_closest_point_to_segment(point, road[i - 1], road[i])
 			if nearest.distance_squared_to(point) < distance * distance:

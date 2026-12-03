@@ -189,7 +189,7 @@ func save_progress(show_status := false) -> void:
 		return
 	var state := {
 		"player": player.snapshot(), "encounters": encounters.snapshot(),
-		"clock": logbook.time, "explored": logbook.explored,
+		"clock": logbook.time, "explored": logbook.explored, "explored_grid": Log.GRID,
 	}
 	if player.inside and is_instance_valid(interior):
 		state["room"] = {"site": site_id, "position": player.position - interior.position}

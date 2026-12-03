@@ -14,6 +14,7 @@ var mounted := false
 var gesture_time := 0.0
 var previous_gesture: StringName = &""
 var animal_phase := 0.0
+var saddle := Vector2.ZERO
 var motion_action: StringName = &"idle"
 var heading := 1.0
 var stride := 0.0
@@ -67,9 +68,10 @@ func present(action: StringName, direction: Vector2, delta: float, pace := 1.0) 
 		posture = [1.0, 0.83, 0.64, 0.55][rest_pose]
 	elif dressed and action == &"crawl":
 		posture = 0.68
-	sprite.position = Vector2(0, -56.0 * posture - (21.0 if mounted else 0.0)) + lunge
 	var cycle_rate := 17.0 if form == &"bat" else clampf(pace * 14.0, 4.0, 26.0)
 	animal_phase = fposmod(animal_phase + delta * cycle_rate, TAU)
+	saddle = FormArt.mount_seat(facing, animal_phase, seated, action == &"run") if mounted else Vector2.ZERO
+	sprite.position = Vector2(0, -56.0 * posture) + saddle + lunge
 	if using_sheet:
 		var resolution := sprite.sprite_frames.get_frame_texture(clip, 0).get_width() / float(Sheets.CELL.x)
 		var display_scale := Vector2(1.0, posture) / resolution
@@ -105,12 +107,11 @@ func _draw() -> void:
 		draw_form()
 		return
 	if mounted:
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2(heading, 1.0))
-		FormArt.draw_on(self, &"horse", animal_phase, motion_action in GAITS, motion_action == &"run")
-		draw_set_transform(Vector2(0, -17))
+		FormArt.draw_mount(self, facing, animal_phase, motion_action in GAITS, motion_action == &"run")
+		draw_set_transform(saddle)
 	draw_traits()
 	if using_sheet:
-		if sprite.scale.x < 1.0:
+		if not mounted and sprite.scale.x < 1.0:
 			draw_set_transform(Vector2(0, 1), 0, Vector2(1.0, 0.33))
 			draw_circle(Vector2.ZERO, 11, Color("#18242180"), true, -1, true)
 		return
@@ -120,7 +121,7 @@ func _draw() -> void:
 	var ink := Color("#27343b")
 	var bob := -absf(sin(stride)) * 4.0
 	var posture := 1.0 - rest_pose * 0.14
-	draw_set_transform(Vector2(0, bob - 10 * posture - (17 if mounted else 0)), 0, Vector2(heading, posture))
+	draw_set_transform(Vector2(0, bob - 10 * posture) + saddle, 0, Vector2(heading, posture))
 	for side in [-1, 1]:
 		draw_circle(Vector2(side * 7, 12 + side * sin(stride) * 2), 4.5, ink, true, -1, true)
 	draw_circle(Vector2(0, 3), 12, color.darkened(0.28), true, -1, true)

@@ -3,8 +3,8 @@ shader_type canvas_item;
 uniform sampler2D ground_atlas : filter_nearest, repeat_disable;
 uniform sampler2D coverage : filter_linear, repeat_disable;
 uniform vec2 world_size;
-uniform vec4 districts[4];
-uniform vec3 district_tints[4];
+uniform vec4 districts[7];
+uniform vec3 district_tints[7];
 varying vec2 world_point;
 varying vec4 surface_tint;
 
@@ -105,7 +105,7 @@ void fragment() {
 	}
 
 	vec3 tint = vec3(1.0);
-	for (int i = 0; i < 4; i++) {
+	for (int i = 0; i < 7; i++) {
 		vec4 box = districts[i];
 		vec2 edge = min(p - box.xy, box.zw - p);
 		float weight = smoothstep(-60.0, 60.0, min(edge.x, edge.y));
