@@ -45,7 +45,7 @@ func _ready() -> void:
 	if not restore.is_empty():
 		player.restore_progress(restore.player)
 		var location: Variant = restore.player.get("position")
-		if location is Vector2 and location.is_finite() and Regions.BOUNDS.grow(-12.0).has_point(location):
+		if location is Vector2 and location.is_finite() and Regions.sector_at(location).has_area():
 			player.position = location
 			validate_position = true
 	player.last_grounded = player.position

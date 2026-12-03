@@ -1,7 +1,7 @@
 extends Node2D
 
 # Keep the active room outside the outdoor camera bounds.
-const ORIGIN := Vector2(320, 3700)
+const ORIGIN := Vector2(320, 6800)
 const BORDER := 24.0
 
 var profile: Dictionary

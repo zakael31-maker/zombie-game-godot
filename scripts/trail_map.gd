@@ -42,6 +42,11 @@ func _ready() -> void:
 	add_box(Vector2(w + 20, h / 2), Vector2(40, h + 80))
 	add_box(Vector2(w / 2, -20), Vector2(w, 40))
 	add_box(Vector2(w / 2, h + 20), Vector2(w, 40))
+	# The southeastern slot has no terrain. Both edges must block flying forms too.
+	var corner := Regions.DESERT_REGION.end.x
+	var seam := Regions.SNOW_REGION.end.y
+	add_box(Vector2(corner + 20, seam + (h - seam) * 0.5), Vector2(40, h - seam))
+	add_box(Vector2((corner + w) * 0.5, seam + 20), Vector2(w - corner, 40))
 
 func build_ground() -> void:
 	var tiles := TileSet.new()
@@ -53,19 +58,13 @@ func build_ground() -> void:
 		atlas.create_tile(Vector2i(index, 0))
 	var source := tiles.add_source(atlas)
 	ground.tile_set = tiles
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 21
-	var grid := Vector2i(BOUNDS.size) / TILE_SIZE
-	for y in grid.y:
-		for x in grid.x:
-			var cell := Vector2i(x, y)
-			var point := ground.map_to_local(cell)
-			var tile := rng.randi_range(0, 3)
-			if Regions.is_water(point):
-				tile = rng.randi_range(6, 7)
-			elif near_road(point, 43):
-				tile = rng.randi_range(4, 5)
-			ground.set_cell(cell, source, Vector2i(tile, 0))
+	# The surface shader selects tile variants and blends roads and water.
+	for sector: Rect2 in Regions.SECTORS:
+		var start := Vector2i(sector.position) / TILE_SIZE
+		var end := Vector2i(sector.end) / TILE_SIZE
+		for y in range(start.y, end.y):
+			for x in range(start.x, end.x):
+				ground.set_cell(Vector2i(x, y), source, Vector2i.ZERO)
 
 func decorate_terrain() -> void:
 	var surface := ShaderMaterial.new()
@@ -73,6 +72,12 @@ func decorate_terrain() -> void:
 	surface.set_shader_parameter("ground_atlas", GROUND)
 	surface.set_shader_parameter("coverage", Coverage.texture())
 	surface.set_shader_parameter("world_size", BOUNDS.size)
+	var desert := Regions.DESERT_REGION
+	var snow := Regions.SNOW_REGION
+	var field := Regions.FIELD_REGION
+	surface.set_shader_parameter("desert_bounds", Vector4(desert.position.x, desert.position.y, desert.end.x, desert.end.y))
+	surface.set_shader_parameter("snow_bounds", Vector4(snow.position.x, snow.position.y, snow.end.x, snow.end.y))
+	surface.set_shader_parameter("field_bounds", Vector4(field.position.x, field.position.y, field.end.x, field.end.y))
 	var districts := PackedVector4Array()
 	var tints := PackedVector3Array()
 	for entry: Array in Regions.AREAS:
@@ -108,6 +113,10 @@ func place_props() -> void:
 	populate_props(Regions.PLATEAU, 220, 704)
 	populate_props(Regions.LAKESHORE, 220, 705)
 	populate_props(Regions.FIELDS, 350, 706)
+	populate_props(Regions.LAKE_REGION, 800, 707)
+	populate_props(Regions.FIELD_REGION, 950, 708)
+	populate_props(Regions.DESERT_REGION, 520, 709)
+	populate_props(Regions.SNOW_REGION, 850, 710)
 
 func populate_props(area: Rect2, attempts: int, seed_value: int, original := false) -> void:
 	var rng := RandomNumberGenerator.new()
@@ -115,12 +124,16 @@ func populate_props(area: Rect2, attempts: int, seed_value: int, original := fal
 	var solid_positions: Array[Vector2] = []
 	for attempt in attempts:
 		var point := Vector2(rng.randi_range(int(area.position.x) + 40, int(area.end.x) - 40), rng.randi_range(int(area.position.y) + 80, int(area.end.y) - 40))
-		if Regions.is_water(point) or near_road(point, 64, Regions.ORIGINAL_ROADS if original else Regions.ROADS):
+		if Regions.is_water(point) or near_road(point, 64, Regions.ORIGINAL_ROADS if original else (Regions.ORIGINAL_ROADS + Regions.NEW_ROADS if Regions.HEARTLAND.has_point(point) else Regions.ROADS)):
 			continue
 		var kind := rng.randi_range(0, 3)
-		if Regions.MEADOW.has_point(point) or area == Regions.FIELDS:
+		if Regions.MEADOW.has_point(point) or area in [Regions.FIELDS, Regions.FIELD_REGION]:
 			kind = rng.randi_range(1, 3)
 		elif (Regions.HILLS.has_point(point) or area == Regions.PLATEAU) and rng.randf() < 0.5:
+			kind = 1
+		if area == Regions.DESERT_REGION:
+			kind = 1 if rng.randf() < 0.64 else 3
+		elif area == Regions.SNOW_REGION and kind == 2:
 			kind = 1
 		if Regions.VILLAGE.has_point(point) and kind != 2:
 			continue
@@ -132,7 +145,7 @@ func populate_props(area: Rect2, attempts: int, seed_value: int, original := fal
 			continue
 		if kind == 0 or kind == 1:
 			solid_positions.append(point)
-		if original and near_road(point, 64, Regions.NEW_ROADS):
+		if Regions.HEARTLAND.has_point(point) and near_road(point, 64, Regions.REGIONAL_ROADS if not original else Regions.NEW_ROADS + Regions.REGIONAL_ROADS):
 			continue
 		add_prop(kind, point)
 		if kind == 0 or kind == 1:
@@ -176,6 +189,12 @@ func add_prop(column: int, at: Vector2) -> void:
 	prop.position = at
 	prop.centered = false
 	prop.offset = -PROP_FOOT
+	if Regions.SNOW_REGION.has_point(at):
+		prop.self_modulate = Color("#bedde9")
+	elif Regions.DESERT_REGION.has_point(at):
+		prop.self_modulate = Color("#dcb389")
+	elif Regions.FIELD_REGION.has_point(at):
+		prop.self_modulate = Color("#ead59a")
 	props.add_child(prop)
 
 func add_box(at: Vector2, dimensions: Vector2, fly_over := false) -> void:

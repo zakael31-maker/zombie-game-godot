@@ -1,7 +1,14 @@
 extends RefCounted
 
 const ORIGINAL_BOUNDS := Rect2(0, 0, 3520, 1920)
-const BOUNDS := Rect2(0, 0, 4864, 2688)
+const REGION_SIZE := Vector2(4864, 2688)
+const HEARTLAND := Rect2(Vector2.ZERO, REGION_SIZE)
+const LAKE_REGION := Rect2(Vector2(4864, 0), REGION_SIZE)
+const FIELD_REGION := Rect2(Vector2(0, 2688), REGION_SIZE)
+const DESERT_REGION := Rect2(REGION_SIZE, REGION_SIZE)
+const SNOW_REGION := Rect2(Vector2(9728, 0), REGION_SIZE)
+const SECTORS := [HEARTLAND, LAKE_REGION, FIELD_REGION, DESERT_REGION, SNOW_REGION]
+const BOUNDS := Rect2(0, 0, 14592, 5376)
 const SPAWN := Vector2(470, 555)
 const VILLAGE := Rect2(1190, 270, 730, 630)
 const MARSH := Rect2(0, 1060, 1840, 860)
@@ -18,6 +25,10 @@ const AREAS := [
 	["바람바위 고원", PLATEAU, Color("#6d6b58"), Color("#b8b3a2")],
 	["은빛 호숫가", LAKESHORE, Color("#426a65"), Color("#9ebcbd")],
 	["노을 들판", FIELDS, Color("#80734e"), Color("#e2c993")],
+	["은빛 호숫가", LAKE_REGION, Color("#426f69"), Color("#a8c6bf")],
+	["노을 들판", FIELD_REGION, Color("#9d8251"), Color("#e6cd83")],
+	["붉은모래 사막", DESERT_REGION, Color("#b47a50"), Color.WHITE],
+	["서리솔 설원", SNOW_REGION, Color("#90aaa9"), Color.WHITE],
 ]
 const ORIGINAL_ROADS := [
 	[Vector2(0, 565), SPAWN, Vector2(720, 494), Vector2(980, 542), Vector2(1260, 615), Vector2(1490, 537), Vector2(1920, 563), Vector2(2280, 448), Vector2(2660, 420), Vector2(2980, 530), Vector2(3370, 500)],
@@ -32,7 +43,16 @@ const NEW_ROADS := [
 	[Vector2(1760, 1470), Vector2(1750, 1830), Vector2(1860, 2110), Vector2(1570, 2240), Vector2(1110, 2160), Vector2(670, 2240), Vector2(310, 2140)],
 	[Vector2(1860, 2110), Vector2(2360, 2110), Vector2(2800, 2280), Vector2(3310, 2210), Vector2(3720, 2280), Vector2(4120, 2240)],
 ]
-const ROADS := ORIGINAL_ROADS + NEW_ROADS
+const REGIONAL_ROADS := [
+	[Vector2(4650, 510), Vector2(5030, 520), Vector2(5680, 660), Vector2(6490, 470), Vector2(7380, 500), Vector2(8320, 710), Vector2(9230, 620), Vector2(10080, 650), Vector2(11060, 770), Vector2(12000, 600), Vector2(13150, 670), Vector2(14100, 860)],
+	[Vector2(4740, 2070), Vector2(5240, 1980), Vector2(5860, 2220), Vector2(7030, 2260), Vector2(8210, 2290), Vector2(8990, 1900), Vector2(9230, 620)],
+	[Vector2(5680, 660), Vector2(5670, 1250), Vector2(5540, 1760), Vector2(5240, 1980)],
+	[Vector2(1860, 2110), Vector2(1870, 2600), Vector2(1710, 3190), Vector2(2070, 3730), Vector2(2780, 3890), Vector2(3770, 3760), Vector2(4480, 3970), Vector2(5120, 3890), Vector2(5950, 3630), Vector2(6800, 3820), Vector2(7520, 4190), Vector2(8550, 3950), Vector2(9340, 3690)],
+	[Vector2(1710, 3190), Vector2(1020, 3310), Vector2(590, 3850), Vector2(780, 4580), Vector2(1610, 4790), Vector2(2600, 4690), Vector2(3330, 4450), Vector2(3770, 3760)],
+	[Vector2(8210, 2290), Vector2(8160, 2850), Vector2(7850, 3310), Vector2(7520, 4190), Vector2(7780, 4710), Vector2(8680, 4820), Vector2(9340, 4520), Vector2(9340, 3690)],
+	[Vector2(11060, 770), Vector2(10800, 1430), Vector2(11330, 2090), Vector2(12410, 2210), Vector2(13400, 1830), Vector2(14100, 860)],
+]
+const ROADS := ORIGINAL_ROADS + NEW_ROADS + REGIONAL_ROADS
 const POND := Vector2(786, 785)
 const POND_RADIUS := 106.0
 const PONDS := [
@@ -42,6 +62,11 @@ const PONDS := [
 	[Vector2(3050, 1170), Vector2(148, 102)],
 	[Vector2(4380, 1920), Vector2(285, 226)],
 	[Vector2(1300, 2450), Vector2(176, 101)],
+	[Vector2(7260, 1330), Vector2(1350, 630)],
+	[Vector2(8520, 1200), Vector2(310, 225)],
+	[Vector2(2640, 4240), Vector2(412, 218)],
+	[Vector2(6570, 4560), Vector2(358, 261)],
+	[Vector2(12440, 1420), Vector2(615, 344)],
 ]
 const SIGNPOSTS := [
 	[Vector2(939, 589), "동쪽은 등불 마을, 남쪽은 이끼물 습지"],
@@ -50,6 +75,11 @@ const SIGNPOSTS := [
 	[Vector2(3940, 475), "동쪽은 바람바위 고원, 남쪽은 은빛 호숫가"],
 	[Vector2(1797, 2105), "북쪽은 달꽃 초원, 이 길은 노을 들판"],
 	[Vector2(4070, 2255), "북쪽은 은빛 호수, 서쪽은 노을 들판"],
+	[Vector2(4800, 485), "동쪽은 은빛 호숫가. 북쪽 길을 따라 더 가면 서리솔 설원"],
+	[Vector2(1820, 2550), "남쪽은 노을 들판. 동쪽 길 끝은 붉은모래 사막"],
+	[Vector2(8160, 2370), "남쪽은 붉은모래 사막, 북쪽은 은빛 호숫가"],
+	[Vector2(9860, 588), "동쪽은 서리솔 설원, 서쪽은 은빛 호숫가"],
+	[Vector2(5100, 3835), "동쪽은 붉은모래 사막, 서쪽은 노을 들판"],
 ]
 const LANTERNS := [
 	Vector2(1168, 637), Vector2(1324, 575), Vector2(1451, 592),
@@ -74,7 +104,24 @@ const HABITATS := [
 	[&"deer", Vector2(3850, 1880)], [&"fox", Vector2(4500, 2330)], [&"hare", Vector2(4740, 2260)],
 	[&"horse", Vector2(2440, 2180)], [&"sheep", Vector2(1830, 2200)], [&"sheep", Vector2(1110, 2080)],
 	[&"hare", Vector2(630, 2310)], [&"deer", Vector2(3110, 2340)], [&"fox", Vector2(2700, 2170)],
+	[&"frog", Vector2(5840, 1120)], [&"frog", Vector2(7190, 2010)], [&"frog", Vector2(8640, 1530)],
+	[&"deer", Vector2(5590, 700)], [&"fox", Vector2(7910, 510)], [&"horse", Vector2(8670, 2150)],
+	[&"hare", Vector2(9120, 1790)], [&"deer", Vector2(6660, 2110)], [&"boar", Vector2(8900, 630)],
+	[&"sheep", Vector2(1010, 3410)], [&"sheep", Vector2(1810, 3320)], [&"sheep", Vector2(3670, 4100)],
+	[&"horse", Vector2(2340, 3820)], [&"hare", Vector2(1380, 4570)], [&"deer", Vector2(3080, 4510)],
+	[&"fox", Vector2(4210, 3920)], [&"hare", Vector2(790, 3930)], [&"sheep", Vector2(2660, 3560)],
+	[&"fox", Vector2(6020, 3710)], [&"hare", Vector2(7000, 3960)], [&"frog", Vector2(6470, 4860)],
+	[&"horse", Vector2(7940, 4670)], [&"boar", Vector2(8850, 3880)], [&"fox", Vector2(9430, 4460)],
+	[&"deer", Vector2(10600, 790)], [&"fox", Vector2(10900, 1520)], [&"hare", Vector2(11470, 2040)],
+	[&"deer", Vector2(12800, 2140)], [&"fox", Vector2(13800, 1480)], [&"hare", Vector2(14160, 950)],
+	[&"deer", Vector2(13200, 760)], [&"boar", Vector2(11700, 760)],
 ]
+
+static func sector_at(point: Vector2) -> Rect2:
+	for sector: Rect2 in SECTORS:
+		if sector.has_point(point):
+			return sector
+	return Rect2()
 
 static func area_index(point: Vector2) -> int:
 	for index in AREAS.size():

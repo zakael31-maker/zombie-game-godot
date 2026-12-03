@@ -1,7 +1,7 @@
 extends RefCounted
 
 const Regions = preload("res://scripts/world_regions.gd")
-const CELL := 4
+const CELL := 8
 const ROAD_LIMIT := 72.0
 const WATER_INSIDE := 40.0
 const WATER_OUTSIDE := 24.0

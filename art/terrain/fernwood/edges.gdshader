@@ -3,8 +3,11 @@ shader_type canvas_item;
 uniform sampler2D ground_atlas : filter_nearest, repeat_disable;
 uniform sampler2D coverage : filter_linear, repeat_disable;
 uniform vec2 world_size;
-uniform vec4 districts[7];
-uniform vec3 district_tints[7];
+uniform vec4 districts[11];
+uniform vec3 district_tints[11];
+uniform vec4 desert_bounds;
+uniform vec4 snow_bounds;
+uniform vec4 field_bounds;
 varying vec2 world_point;
 varying vec4 surface_tint;
 
@@ -62,6 +65,11 @@ vec3 road_gravel(vec3 dirt, vec2 p, float edge) {
 	return dirt;
 }
 
+float district_weight(vec2 point, vec4 bounds) {
+	vec2 edge = min(point - bounds.xy, bounds.zw - point);
+	return smoothstep(-90.0, 90.0, min(edge.x, edge.y));
+}
+
 vec3 ground_tile(float column, vec2 pixel) {
 	return texture(ground_atlas, (vec2(column * 32.0, 0.0) + mod(pixel, 32.0) + 0.5) / vec2(256.0, 32.0)).rgb;
 }
@@ -79,9 +87,30 @@ void fragment() {
 	vec3 grass = ground_tile(floor(variant * 4.0), texel) * (vec3(1.03, 1.05, 1.03) + light * vec3(0.22, 0.13, 0.04));
 	grass *= mix(vec3(0.88, 0.96, 0.98), vec3(1.13, 1.12, 0.98), moss);
 	grass = grass_clumps(grass, p, moss);
+	float desert = district_weight(p, desert_bounds);
+	float snow = district_weight(p, snow_bounds);
+	float field = district_weight(p, field_bounds);
+	if (field > 0.0) {
+		vec3 meadow = grass * vec3(1.63, 1.22, 0.73) + vec3(0.063, 0.036, 0.008) * (0.5 + moss);
+		grass = mix(grass, meadow, field);
+	}
+	if (desert > 0.0) {
+		float dunes = sin(p.y * 0.026 + p.x * 0.009 + field_noise(p / 230.0) * 4.0) * 0.5 + 0.5;
+		float ripple = sin(p.y * 0.36 + p.x * 0.072 + terrain_tone * 2.7) * 0.5 + 0.5;
+		vec3 sand = mix(vec3(0.55, 0.32, 0.21), vec3(0.81, 0.61, 0.38), terrain_tone * 0.52 + dunes * 0.48);
+		sand += (grain - 0.5) * 0.048 + pow(ripple, 7.0) * 0.027;
+		grass = mix(grass, sand, desert);
+	}
+	if (snow > 0.0) {
+		vec3 powder = mix(vec3(0.57, 0.70, 0.73), vec3(0.87, 0.91, 0.87), terrain_tone);
+		powder += (grain - 0.5) * 0.036 + smoothstep(0.96, 1.0, grain) * 0.09;
+		grass = mix(grass, powder, snow);
+	}
 	float road_edge = distances.r * 72.0 - 40.0 + sin(p.x * 0.067 + p.y * 0.023) * 2.7 + sin(p.y * 0.16) * 1.5 + (grain - 0.5) * 3.8;
 	vec3 dirt = ground_tile(4.0 + floor(variant * 2.0), texel) * vec3(1.15, 1.10, 0.98);
 	dirt *= mix(vec3(0.95, 0.94, 0.96), vec3(1.11, 1.07, 0.98), terrain_tone);
+	dirt = mix(dirt, vec3(0.53, 0.34, 0.23) + terrain_tone * 0.08, desert);
+	dirt = mix(dirt, vec3(0.49, 0.55, 0.56) + terrain_tone * 0.12, snow);
 	if (road_edge < 12.0) {
 		dirt = road_gravel(dirt, p, road_edge);
 	}
@@ -97,6 +126,7 @@ void fragment() {
 		float ripple = (1.0 - smoothstep(0.65, 1.8, abs(shore + 7.0 + sin(TIME * 1.25 + p.x * 0.037) * 2.4)));
 		float broken = smoothstep(0.22, 0.82, sin(p.x * 0.055 + p.y * 0.075 - TIME * 0.65));
 		water += ripple * broken * vec3(0.08, 0.12, 0.10);
+		water = mix(water, water * vec3(0.86, 1.08, 1.37) + vec3(0.021, 0.038, 0.049), snow);
 		vec3 wet_bank = grass * mix(vec3(0.78, 0.84, 0.82), vec3(0.90, 0.93, 0.88), moss);
 		wet_bank += vec3(0.105, 0.086, 0.028) * (0.65 + 0.45 * terrain_tone);
 		vec3 bank = mix(grass, wet_bank, 1.0 - smoothstep(4.0, 12.0, shore));
@@ -105,7 +135,7 @@ void fragment() {
 	}
 
 	vec3 tint = vec3(1.0);
-	for (int i = 0; i < 7; i++) {
+	for (int i = 0; i < 11; i++) {
 		vec4 box = districts[i];
 		vec2 edge = min(p - box.xy, box.zw - p);
 		float weight = smoothstep(-60.0, 60.0, min(edge.x, edge.y));
