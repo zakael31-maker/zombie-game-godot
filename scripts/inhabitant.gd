@@ -5,7 +5,14 @@ const ART := preload("res://art/characters/inhabitants.png")
 const ART_ORDER := [&"hare", &"deer", &"fox", &"frog", &"boar", &"sheep", &"mira", &"oren", &"elara", &"rowan"]
 const FAUNA_ART := preload("res://art/characters/fauna_steps.png")
 const FAUNA_ORDER := [&"deer", &"fox", &"frog", &"boar", &"sheep"]
-const FAUNA_CADENCE := {&"deer": 0.18, &"fox": 0.29, &"frog": 0.31, &"boar": 0.21, &"sheep": 0.24}
+const FAUNA_CADENCE := {
+	&"deer": 0.18, &"fox": 0.29, &"frog": 0.31, &"boar": 0.21, &"sheep": 0.24,
+	&"duck": 0.26, &"otter": 0.30, &"pheasant": 0.33, &"goat": 0.19,
+	&"fennec": 0.29, &"scorpion": 0.39, &"snow_hare": 0.26, &"snow_wolf": 0.18,
+}
+const REGIONAL_ART := preload("res://art/characters/regional_fauna.png")
+const REGIONAL_ORDER := [&"duck", &"otter", &"pheasant", &"goat", &"fennec", &"scorpion", &"snow_hare", &"snow_wolf"]
+const COUNTER_SPECIES := [&"boar", &"oren", &"scorpion", &"snow_wolf"]
 const CELL := 96
 const RESIDENT_ART := preload("res://art/characters/resident_steps.png")
 const RESIDENT_ORDER := [&"mira", &"oren", &"elara", &"rowan"]
@@ -13,6 +20,7 @@ const HOP_ART := preload("res://art/characters/hare_hop.png")
 static var hop_frames: Array[AtlasTexture] = []
 static var resident_frames: Dictionary = {}
 static var fauna_frames: Dictionary = {}
+static var regional_frames: Dictionary = {}
 
 static var textures: Dictionary = {}
 
@@ -24,6 +32,14 @@ const DATA := {
 	&"frog": ["개구리", 3, 36.0, ""],
 	&"boar": ["멧돼지", 10, 52.0, ""],
 	&"sheep": ["양", 6, 40.0, ""],
+	&"duck": ["청둥오리", 4, 43.0, ""],
+	&"otter": ["수달", 6, 65.0, ""],
+	&"pheasant": ["꿩", 4, 62.0, ""],
+	&"goat": ["산양", 8, 54.0, ""],
+	&"fennec": ["사막여우", 5, 70.0, ""],
+	&"scorpion": ["모래전갈", 7, 43.0, ""],
+	&"snow_hare": ["눈토끼", 4, 66.0, ""],
+	&"snow_wolf": ["설원늑대", 12, 72.0, ""],
 	&"mira": ["미라", 7, 34.0, "등불이 밝힌 길을 따라 동쪽으로 가면 가시덤불 언덕이 나와요."],
 	&"oren": ["오렌", 10, 44.0, "나는 등불 마을 경비원이에요. 초원의 양 떼를 놀라게 하지 말아 주세요."],
 	&"elara": ["엘라라", 7, 33.0, "남쪽 길은 이끼물 습지로 이어져요. 갈대 옆에는 개구리가 모인답니다."],
@@ -46,6 +62,8 @@ var dialogue: String
 var health: float
 var max_health: int
 var speed: float
+var regional := false
+var counterattacks := false
 var texture: AtlasTexture
 var ally_slot := -1
 var subdued := false
@@ -77,14 +95,20 @@ func configure(species: StringName, at: Vector2, actor: CharacterBody2D, seed_va
 	health = max_health
 	speed = profile[2]
 	dialogue = profile[3]
-	if kind != &"horse" and not textures.has(kind):
+	regional = kind in REGIONAL_ORDER
+	counterattacks = kind in COUNTER_SPECIES
+	if regional:
+		cache_steps(regional_frames, REGIONAL_ORDER, REGIONAL_ART)
+		texture = regional_frames[kind][0]
+	elif kind != &"horse" and not textures.has(kind):
 		var index := ART_ORDER.find(kind)
 		var atlas := AtlasTexture.new()
 		atlas.atlas = ART
 		atlas.region = Rect2(Vector2(index % 5, floori(index / 5.0)) * CELL, Vector2.ONE * CELL)
 		atlas.filter_clip = true
 		textures[kind] = atlas
-	texture = textures.get(kind)
+	if not regional:
+		texture = textures.get(kind)
 	if kind == &"hare" and hop_frames.is_empty():
 		for frame in 4:
 			var atlas := AtlasTexture.new()
@@ -210,7 +234,7 @@ func _physics_process(delta: float) -> void:
 	var direction := Vector2.ZERO
 	var pace := speed
 	var scared := ally_slot < 0 and not is_resident() and distance < (38.0 if player.mode == &"crawl" else 79.0)
-	if kind == &"hare" and scared and not startled:
+	if kind in [&"hare", &"snow_hare"] and scared and not startled:
 		startle_time = 0.37
 	startled = scared
 	if ally_slot >= 0 and is_instance_valid(task):
@@ -227,7 +251,7 @@ func _physics_process(delta: float) -> void:
 		if position.distance_to(target) > 14.0:
 			direction = position.direction_to(target)
 			pace = maxf(76.0, player.velocity.length() * 1.08)
-	elif alert and (kind == &"boar" or kind == &"oren") and distance < 205.0:
+	elif alert and counterattacks and distance < 205.0:
 		if distance > 27.0:
 			direction = position.direction_to(player.position)
 			pace *= 1.45
@@ -258,7 +282,7 @@ func _physics_process(delta: float) -> void:
 	moving = motion.length_squared() > 4.0
 	var cadence: float = FAUNA_CADENCE.get(kind, 0.29 if kind == &"hare" else 0.23)
 	var rate := motion.length() * cadence
-	if kind in FAUNA_ORDER:
+	if regional or kind in FAUNA_ORDER:
 		rate = minf(rate, 28.0)
 	stride = fposmod(stride + rate * delta, TAU) if moving else 0.0
 	queue_redraw()
@@ -278,6 +302,12 @@ func _draw() -> void:
 	elif moving_fauna:
 		current_art = fauna_frames[kind][0 if hop_frame in [0, 3] else 1]
 	var bob: float = [0.0, -3.0, -6.0, -2.0][hop_frame] if hopping else -roundf(absf(sin(stride)) * (1.0 if walking_resident else 2.0))
+	if regional and moving and not subdued:
+		current_art = regional_frames[kind][1 if hop_frame in [1, 2] else 0]
+		if kind == &"snow_hare":
+			bob = [0.0, -3.0, -6.0, -2.0][hop_frame]
+		elif kind == &"scorpion":
+			bob = 0.0
 	if moving_fauna:
 		bob = [0.0, -4.0, -5.0, -1.0][hop_frame] if kind == &"frog" else -roundf(absf(sin(stride)) * 1.0)
 	draw_set_transform(Vector2(0, 2), 0, Vector2(1.0, 0.35))

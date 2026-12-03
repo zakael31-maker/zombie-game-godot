@@ -88,7 +88,7 @@ func fetch_prey() -> void:
 		var target: CharacterBody2D
 		var range_squared := 330.0 * 330.0
 		for candidate in population:
-			if candidate.is_resident() or candidate.kind in [&"boar", &"horse"] or candidate.ally_slot >= 0 or candidate.subdued:
+			if candidate.is_resident() or (candidate.counterattacks or candidate.kind == &"horse") or candidate.ally_slot >= 0 or candidate.subdued:
 				continue
 			if allies.any(func(friend): return friend.task == candidate):
 				continue
