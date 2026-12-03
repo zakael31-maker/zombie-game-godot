@@ -1,5 +1,6 @@
 extends Control
 
+const Buildings = preload("res://scripts/buildings.gd")
 const Regions = preload("res://scripts/world_regions.gd")
 const Log = preload("res://scripts/travel_log.gd")
 var player: Node2D
@@ -28,8 +29,11 @@ func _draw() -> void:
 		var center := project_point(pond[0], area)
 		var radius: Vector2 = Vector2(pond[1]) / Regions.BOUNDS.size * area.size
 		draw_rect(Rect2(center - radius, radius * 2), Color("#729d90"))
-	for house: Vector2 in Regions.HOUSES:
-		draw_rect(Rect2(project_point(house, area) - Vector2.ONE, Vector2(3, 3)), Color("#d6a692"))
+	var roof_colors := [Color("#a7a66e"), Color("#df9a7f"), Color("#81b6a4"), Color("#a1acc7")]
+	for site: Dictionary in Buildings.SITES:
+		var profile: Dictionary = Buildings.TYPES[site.type]
+		var side := 4.0 if site.type == &"inn" else 3.0
+		draw_rect(Rect2(project_point(site.at, area) - Vector2.ONE * side * 0.5, Vector2.ONE * side), roof_colors[profile.column])
 	for y in Log.GRID.y:
 		for x in Log.GRID.x:
 			var index := y * Log.GRID.x + x

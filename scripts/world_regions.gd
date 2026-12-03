@@ -26,10 +26,6 @@ const PONDS := [
 	[Vector2(970, 1680), Vector2(144, 170)],
 	[Vector2(3050, 1170), Vector2(148, 102)],
 ]
-const HOUSES := [
-	Vector2(1380, 436), Vector2(1591, 449), Vector2(1478, 795),
-	Vector2(1745, 476), Vector2(1705, 693), Vector2(1305, 825),
-]
 const SIGNPOSTS := [
 	[Vector2(939, 589), "동쪽은 등불 마을, 남쪽은 이끼물 습지"],
 	[Vector2(1882, 606), "서쪽은 등불 마을, 동쪽은 가시덤불 언덕"],

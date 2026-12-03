@@ -131,7 +131,7 @@ func _physics_process(delta: float) -> void:
 	var context := available_interaction()
 	var interaction: StringName = context.get("action", &"")
 	var speaking: bool = context.get("speaking", false)
-	var label := Ui.action_name(interaction)
+	var label: String = context.get("caption", Ui.action_name(interaction))
 	if speaking:
 		label = "…"
 	elif not label.is_empty() and not hud.touch_layout:

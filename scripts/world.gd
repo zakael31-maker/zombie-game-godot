@@ -3,6 +3,7 @@ extends Node2D
 const TrailMap = preload("res://scripts/trail_map.gd")
 const Encounters = preload("res://scripts/encounters.gd")
 const SaveData = preload("res://scripts/run_save.gd")
+const Buildings = preload("res://scripts/buildings.gd")
 const Cottage = preload("res://scripts/cottage.gd")
 const Log = preload("res://scripts/travel_log.gd")
 const Regions = preload("res://scripts/world_regions.gd")
@@ -22,6 +23,7 @@ var save_timer := 5.0
 var validate_position := false
 var interior: Node2D
 var door_return := Vector2.ZERO
+var site_id: StringName
 var member := Roster.get_member(0)
 var player: CharacterBody2D
 var encounters: Node2D
@@ -64,13 +66,19 @@ func _ready() -> void:
 	add_child(lighting)
 	hud.journal_opened.connect(update_journal)
 	hud.save_requested.connect(save_progress.bind(true))
+	get_viewport().size_changed.connect(update_room_camera)
+	var saved_room: Variant = restore.get("room")
+	if saved_room is Dictionary and not player.riding:
+		var site := Buildings.by_id(StringName(str(saved_room.get("site", ""))))
+		if not site.is_empty():
+			enter_building(site, saved_room.get("position"))
 	update_clock()
 
 func _physics_process(delta: float) -> void:
 	if validate_position:
 		validate_position = false
 		if player.test_move(player.transform, Vector2.ZERO, null, 0.08, true):
-			player.land_at(Regions.SPAWN)
+			player.land_at(interior.position + interior.entry() if player.inside else Regions.SPAWN)
 			player.get_node("Camera2D").reset_smoothing()
 	if hud.journal.visible:
 		update_journal()
@@ -89,16 +97,27 @@ func update_clock() -> void:
 
 func nearby_landmark() -> Dictionary:
 	if player.inside:
-		var door := Cottage.ORIGIN + Cottage.DOOR
-		var bed := Cottage.ORIGIN + Cottage.BED
-		if player.position.distance_to(door) < 54.0:
-			return {"action": &"leave", "anchor": door - Vector2(0, 17)}
-		if player.position.distance_to(bed) < 66.0:
+		var door: Vector2 = interior.position + interior.exit_point()
+		var bed: Vector2 = interior.position + interior.bed_point()
+		if player.position.distance_to(door) < 37.0:
+			return {"action": &"leave", "anchor": door - Vector2(0, 15)}
+		if player.position.distance_to(bed) < 49.0 and player.has_clear_route(bed):
 			return {"action": &"sleep", "anchor": bed - Vector2(0, 18)}
 		return {}
-	for house: Vector2 in Regions.HOUSES:
-		if player.position.distance_to(house + Vector2(0, 26)) <= 47.0:
-			return {"action": &"enter", "anchor": house - Vector2(0, 28), "house": house}
+	var best_site: Dictionary
+	var limit := 43.0
+	for site: Dictionary in Buildings.SITES:
+		var step := Buildings.door_step(site)
+		var distance := player.position.distance_to(step)
+		if distance <= limit and player.has_clear_route(step):
+			best_site = site
+			limit = distance
+	if not best_site.is_empty():
+		var profile: Dictionary = Buildings.TYPES[best_site.type]
+		return {
+			"action": &"enter", "anchor": Buildings.door_step(best_site) - Vector2(0, 48),
+			"site": best_site, "caption": "%s · 들어가기" % profile.name,
+		}
 	for sign_data: Array in Regions.SIGNPOSTS:
 		if player.position.distance_to(sign_data[0]) < 45.0 and player.has_clear_route(sign_data[0]):
 			return {"action": &"read", "anchor": sign_data[0] - Vector2(0, 38), "message": sign_data[1]}
@@ -108,10 +127,13 @@ func use_landmark(context: Dictionary) -> void:
 	match context.action:
 		&"leave":
 			player.inside = false
+			player.room_name = ""
+			site_id = &""
 			player.land_at(door_return)
 			set_camera_limits(Regions.BOUNDS)
 			interior.queue_free()
-			encounters.notify("오두막 밖으로 나왔어요.")
+			interior = null
+			encounters.notify("건물 밖으로 나왔어요.")
 		&"sleep":
 			player.start_bed_rest()
 			encounters.notify("침대에 누우면 체력이 더 빨리 회복돼요.")
@@ -121,15 +143,35 @@ func use_landmark(context: Dictionary) -> void:
 			if player.form() != &"":
 				encounters.notify("들어가려면 원래 모습으로 돌아오세요.")
 				return
-			door_return = context.house + Vector2(0, 29)
-			interior = Cottage.new()
-			interior.z_index = -1
-			add_child(interior)
-			player.inside = true
-			player.outdoor_position = door_return
-			player.land_at(Cottage.ORIGIN + Cottage.DOOR - Vector2(0, 44))
-			set_camera_limits(Rect2(Cottage.ORIGIN, Cottage.ROOM.size))
-			encounters.notify("오두막 안은 안전해요. 침대에서 쉬거나 문을 통해 나갈 수 있어요.", 5.0)
+			enter_building(context.site)
+			encounters.notify("%s에 들어왔어요. 침대에서 쉬거나 문으로 나갈 수 있어요." % player.room_name, 5.0)
+
+func enter_building(site: Dictionary, stored_position: Variant = null) -> void:
+	door_return = Buildings.door_step(site)
+	site_id = site.id
+	var profile: Dictionary = Buildings.TYPES[site.type]
+	interior = Cottage.new()
+	interior.configure(profile)
+	interior.z_index = -1
+	add_child(interior)
+	player.inside = true
+	player.room_name = profile.name
+	player.outdoor_position = door_return
+	var local: Vector2 = interior.entry()
+	if stored_position is Vector2 and stored_position.is_finite() and interior.inner_bounds().grow(-13).has_point(stored_position):
+		local = stored_position
+	player.land_at(interior.position + local)
+	validate_position = true
+	update_room_camera()
+
+func update_room_camera() -> void:
+	if not is_instance_valid(interior):
+		return
+	var camera: Camera2D = player.get_node("Camera2D")
+	var center: Vector2 = interior.position + interior.room_size * 0.5
+	var viewport_size := get_viewport().get_visible_rect().size / camera.zoom
+	var bounds: Vector2 = (interior.room_size + Vector2(64, 64)).max(viewport_size)
+	set_camera_limits(Rect2(center - bounds * 0.5, bounds))
 
 func set_camera_limits(bounds: Rect2) -> void:
 	var camera: Camera2D = player.get_node("Camera2D")
@@ -145,10 +187,13 @@ func update_journal() -> void:
 func save_progress(show_status := false) -> void:
 	if not persist or not is_instance_valid(encounters):
 		return
-	var result := SaveData.store_run({
+	var state := {
 		"player": player.snapshot(), "encounters": encounters.snapshot(),
 		"clock": logbook.time, "explored": logbook.explored,
-	})
+	}
+	if player.inside and is_instance_valid(interior):
+		state["room"] = {"site": site_id, "position": player.position - interior.position}
+	var result := SaveData.store_run(state)
 	if result != OK:
 		push_warning("Save failed: %s" % error_string(result))
 		encounters.notify("진행 상황을 저장하지 못했어요.")

@@ -2,6 +2,10 @@ extends Node2D
 
 const GROUND := preload("res://art/terrain/fernwood/ground.png")
 const EDGE_SHADER := preload("res://art/terrain/fernwood/edges.gdshader")
+const Buildings = preload("res://scripts/buildings.gd")
+const HOUSES_ART := preload("res://art/terrain/fernwood/buildings.png")
+const BUILDING_CELL := 256
+const BUILDING_ART_WIDTHS := [224.0, 224.0, 224.0, 140.0]
 const PROPS := preload("res://art/terrain/fernwood/props.png")
 const Landmark = preload("res://scripts/trail_landmark.gd")
 const Coverage = preload("res://scripts/terrain_coverage.gd")
@@ -21,7 +25,7 @@ var prop_textures: Array[AtlasTexture] = []
 func _ready() -> void:
 	build_ground()
 	decorate_terrain()
-	for column in 5:
+	for column in 4:
 		var region := AtlasTexture.new()
 		region.atlas = PROPS
 		region.region = Rect2(Vector2(column * PROP_SIZE.x, 0), PROP_SIZE)
@@ -94,9 +98,8 @@ func decorate_terrain() -> void:
 			add_obstacle(bed[0], ellipse, true)
 
 func place_props() -> void:
-	for point: Vector2 in Regions.HOUSES:
-		add_prop(4, point)
-		add_box(point - Vector2(0, 22), Vector2(102, 52))
+	for site: Dictionary in Buildings.SITES:
+		add_building(site)
 	for point in [Vector2(674, 794), Vector2(698, 711), Vector2(735, 672), Vector2(831, 890), Vector2(893, 825)]:
 		add_prop(2, point)
 	for point in [Vector2(708, 864), Vector2(873, 714), Vector2(903, 793)]:
@@ -115,7 +118,7 @@ func place_props() -> void:
 			kind = 1
 		if Regions.VILLAGE.has_point(point) and kind != 2:
 			continue
-		if Regions.HOUSES.any(func(house: Vector2) -> bool: return house.distance_to(point) < 75):
+		if Buildings.SITES.any(func(site: Dictionary) -> bool: return Vector2(site.at).distance_to(point) < 88):
 			continue
 		if Regions.HABITATS.any(func(entry: Array) -> bool: return Vector2(entry[1]).distance_to(point) < 44):
 			continue
@@ -135,6 +138,22 @@ func near_road(point: Vector2, distance: float) -> bool:
 			if nearest.distance_squared_to(point) < distance * distance:
 				return true
 	return false
+
+func add_building(site: Dictionary) -> void:
+	var profile: Dictionary = Buildings.TYPES[site.type]
+	var texture := AtlasTexture.new()
+	texture.atlas = HOUSES_ART
+	texture.region = Rect2(profile.column * BUILDING_CELL, 0, BUILDING_CELL, BUILDING_CELL)
+	texture.filter_clip = true
+	var house := Sprite2D.new()
+	house.texture = texture
+	house.position = site.at
+	house.centered = false
+	house.offset = Vector2(-BUILDING_CELL * 0.5, -232)
+	house.scale = Vector2.ONE * (profile.width / BUILDING_ART_WIDTHS[profile.column])
+	props.add_child(house)
+	var footprint: Vector2 = profile.footprint
+	add_box(Vector2(site.at) - Vector2(0, footprint.y * 0.5 - 4.0), footprint)
 
 func add_landmark(point: Vector2, is_sign: bool) -> void:
 	var landmark := Landmark.new()

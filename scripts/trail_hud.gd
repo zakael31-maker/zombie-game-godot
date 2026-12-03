@@ -223,7 +223,7 @@ func update_stats() -> void:
 
 func _process(_delta: float) -> void:
 	if is_instance_valid(player):
-		region.text = ("오두막" if player.inside else Regions.area_name(player.position)) + "  " + clock
+		region.text = (player.room_name if player.inside else Regions.area_name(player.position)) + "  " + clock
 
 func set_clock(value: String) -> void:
 	clock = value

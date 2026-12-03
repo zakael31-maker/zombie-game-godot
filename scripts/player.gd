@@ -36,6 +36,7 @@ var last_grounded := Vector2.ZERO
 var pending_mode: StringName = &""
 var rest_pose := 0
 var inside := false
+var room_name := ""
 var riding := false
 var bed_rest := false
 var outdoor_position := Vector2.ZERO
