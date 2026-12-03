@@ -3,12 +3,16 @@ extends CharacterBody2D
 const FormArt = preload("res://scripts/form_art.gd")
 const ART := preload("res://art/characters/inhabitants.png")
 const ART_ORDER := [&"hare", &"deer", &"fox", &"frog", &"boar", &"sheep", &"mira", &"oren", &"elara", &"rowan"]
+const FAUNA_ART := preload("res://art/characters/fauna_steps.png")
+const FAUNA_ORDER := [&"deer", &"fox", &"frog", &"boar", &"sheep"]
+const FAUNA_CADENCE := {&"deer": 0.18, &"fox": 0.29, &"frog": 0.31, &"boar": 0.21, &"sheep": 0.24}
 const CELL := 96
 const RESIDENT_ART := preload("res://art/characters/resident_steps.png")
 const RESIDENT_ORDER := [&"mira", &"oren", &"elara", &"rowan"]
 const HOP_ART := preload("res://art/characters/hare_hop.png")
 static var hop_frames: Array[AtlasTexture] = []
 static var resident_frames: Dictionary = {}
+static var fauna_frames: Dictionary = {}
 
 static var textures: Dictionary = {}
 
@@ -88,16 +92,8 @@ func configure(species: StringName, at: Vector2, actor: CharacterBody2D, seed_va
 			atlas.region = Rect2(frame * CELL, 0, CELL, CELL)
 			atlas.filter_clip = true
 			hop_frames.append(atlas)
-	if is_resident() and not resident_frames.has(kind):
-		var frames: Array[AtlasTexture] = []
-		var column := RESIDENT_ORDER.find(kind)
-		for row in 2:
-			var atlas := AtlasTexture.new()
-			atlas.atlas = RESIDENT_ART
-			atlas.region = Rect2(column * CELL, row * CELL, CELL, CELL)
-			atlas.filter_clip = true
-			frames.append(atlas)
-		resident_frames[kind] = frames
+	cache_steps(resident_frames, RESIDENT_ORDER, RESIDENT_ART)
+	cache_steps(fauna_frames, FAUNA_ORDER, FAUNA_ART)
 	collision_layer = 2
 	collision_mask = 5
 	motion_mode = MOTION_MODE_FLOATING
@@ -106,6 +102,19 @@ func configure(species: StringName, at: Vector2, actor: CharacterBody2D, seed_va
 	circle.radius = 8.0
 	feet.shape = circle
 	add_child(feet)
+
+func cache_steps(cache: Dictionary, order: Array, sheet: Texture2D) -> void:
+	var column := order.find(kind)
+	if column < 0 or cache.has(kind):
+		return
+	var frames: Array[AtlasTexture] = []
+	for row in 2:
+		var art := AtlasTexture.new()
+		art.atlas = sheet
+		art.region = Rect2(column * CELL, row * CELL, CELL, CELL)
+		art.filter_clip = true
+		frames.append(art)
+	cache[kind] = frames
 
 func is_resident() -> bool:
 	return not dialogue.is_empty()
@@ -247,7 +256,11 @@ func _physics_process(delta: float) -> void:
 	if absf(motion.x) > 4.0:
 		facing = signf(motion.x)
 	moving = motion.length_squared() > 4.0
-	stride = fposmod(stride + motion.length() * delta * (0.29 if kind == &"hare" else 0.23), TAU) if moving else 0.0
+	var cadence: float = FAUNA_CADENCE.get(kind, 0.29 if kind == &"hare" else 0.23)
+	var rate := motion.length() * cadence
+	if kind in FAUNA_ORDER:
+		rate = minf(rate, 28.0)
+	stride = fposmod(stride + rate * delta, TAU) if moving else 0.0
 	queue_redraw()
 
 func _draw() -> void:
@@ -256,12 +269,17 @@ func _draw() -> void:
 	var hop_frame := mini(3, int(stride / TAU * 4.0))
 	var hopping := kind == &"hare" and moving and not subdued and not hop_frames.is_empty()
 	var walking_resident := is_resident() and moving and not subdued
+	var moving_fauna := moving and not subdued and fauna_frames.has(kind)
 	var current_art := texture
 	if hopping:
 		current_art = hop_frames[hop_frame]
 	elif walking_resident:
 		current_art = resident_frames[kind][hop_frame % 2]
+	elif moving_fauna:
+		current_art = fauna_frames[kind][0 if hop_frame in [0, 3] else 1]
 	var bob: float = [0.0, -3.0, -6.0, -2.0][hop_frame] if hopping else -roundf(absf(sin(stride)) * (1.0 if walking_resident else 2.0))
+	if moving_fauna:
+		bob = [0.0, -4.0, -5.0, -1.0][hop_frame] if kind == &"frog" else -roundf(absf(sin(stride)) * 1.0)
 	draw_set_transform(Vector2(0, 2), 0, Vector2(1.0, 0.35))
 	draw_circle(Vector2.ZERO, 12.0, Color("#18282791"))
 	if marked:

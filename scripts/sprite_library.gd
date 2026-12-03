@@ -58,7 +58,10 @@ static func add_roster_clip(frames: SpriteFrames, character_id: String, action: 
 		frames.set_animation_speed(animation, clip[1])
 		frames.set_animation_loop(animation, clip[2])
 		for pose: int in RosterArt.POSES[action]:
-			frames.add_frame(animation, RosterArt.frame(character_id, direction, pose))
+			if action == &"walk" or action == &"run":
+				frames.add_frame(animation, RosterArt.gait_frame(character_id, direction, action, pose))
+			else:
+				frames.add_frame(animation, RosterArt.frame(character_id, direction, pose))
 
 static func key(action: StringName, direction: int) -> StringName:
 	return StringName("%s_%s" % [action, DIRECTIONS[direction]])
