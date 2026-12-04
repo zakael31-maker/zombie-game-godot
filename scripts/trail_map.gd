@@ -8,7 +8,30 @@ const BUILDING_CELL := 256
 const BUILDING_ART_WIDTHS := [224.0, 224.0, 224.0, 140.0]
 const PROPS := preload("res://art/terrain/fernwood/props.png")
 const TREE_ART := preload("res://art/terrain/fernwood/trees.png")
+const VARIETY_ART := preload("res://art/terrain/fernwood/scenery.png")
 const TREE_CELL := 160
+const VARIETY_CELL := 160
+const VARIETY_FOOT := Vector2(80, 142)
+const TREE_CHOICES := {
+	&"woodland": [-1, 5, 5, 0, 1, 7],
+	&"lakeside": [6, 6, 1, 1, 5, 0],
+	&"field": [0, 0, 5, 1, 1],
+	&"hills": [7, 7, 1, 5],
+	&"snow": [2, 2, 2, 7, 7, 1],
+	&"jungle": [4, 4, 4, 3, 6, 5],
+	&"desert": [8, 8, 3],
+}
+const ROCK_CHOICES := {
+	&"woodland": [0, 0, 1, -1], &"lakeside": [0, 1, 0],
+	&"field": [0, 1, -1], &"hills": [1, 1, 0],
+	&"snow": [3, 3, 1], &"jungle": [0, 0, 1], &"desert": [2, 2, 1],
+}
+const GROUND_CHOICES := {
+	&"woodland": [4, 5, 7, 4, 5, -1], &"lakeside": [4, 4, 5, 6, -1],
+	&"field": [6, 6, 5, 5, 4], &"hills": [6, 4, 7, -1],
+	&"snow": [6, 6, 4, 7, -1], &"jungle": [4, 4, 5, 7], &"desert": [6, 6, -1],
+}
+const SIZES := [0.57, 0.67, 0.78, 0.87, 0.96, 1.08, 1.18]
 const TREE_FOOT := Vector2(80, 144)
 const Landmark = preload("res://scripts/trail_landmark.gd")
 const Coverage = preload("res://scripts/terrain_coverage.gd")
@@ -21,6 +44,7 @@ const PROP_FOOT := Vector2(64, 108)
 
 var prop_textures: Array[AtlasTexture] = []
 var tree_textures: Array[AtlasTexture] = []
+var scenery_textures: Array[AtlasTexture] = []
 
 @onready var ground: TileMapLayer = $Ground
 @onready var props: Node2D = $Props
@@ -41,6 +65,16 @@ func _ready() -> void:
 		region.region = Rect2(column * TREE_CELL, 0, TREE_CELL, TREE_CELL)
 		region.filter_clip = true
 		tree_textures.append(region)
+	for row in 3:
+		for column in 4:
+			var region := AtlasTexture.new()
+			region.atlas = VARIETY_ART
+			region.region = Rect2(Vector2(column, row) * VARIETY_CELL, Vector2.ONE * VARIETY_CELL)
+			region.filter_clip = true
+			if row == 0:
+				tree_textures.append(region)
+			else:
+				scenery_textures.append(region)
 	place_props()
 	for point: Vector2 in Regions.LANTERNS:
 		add_landmark(point, false)
@@ -200,49 +234,67 @@ func add_landmark(point: Vector2, is_sign: bool) -> void:
 	landmark.is_sign = is_sign
 	props.add_child(landmark)
 
-func tree_variant(column: int, at: Vector2, pattern: int) -> int:
+func scenery_region(at: Vector2) -> StringName:
 	if Regions.DESERT_REGION.has_point(at):
-		# Use old solid prop anchors, keeping the walkable map and old saves intact.
-		return 3 if column == 1 and pattern < 3 else -1
-	if column == 1 and (Regions.FIELD_REGION.has_point(at) or Regions.FIELDS.has_point(at)) and pattern < 2:
-		return 0 if pattern == 0 else 1
-	if column != 0:
-		return -1
+		return &"desert"
 	if Regions.SNOW_REGION.has_point(at):
-		return 2 if pattern < 9 else 1
+		return &"snow"
 	if Regions.JUNGLE_REGION.has_point(at):
-		return 4 if pattern < 8 else 3
-	if Regions.FIELD_REGION.has_point(at) or Regions.FIELDS.has_point(at):
-		return 0 if pattern < 7 else 1
+		return &"jungle"
 	if Regions.LAKE_REGION.has_point(at) or Regions.LAKESHORE.has_point(at):
-		return 1 if pattern < 6 else (0 if pattern < 8 else -1)
-	return 0 if pattern < 3 else (1 if pattern < 6 else -1)
+		return &"lakeside"
+	if Regions.FIELD_REGION.has_point(at) or Regions.FIELDS.has_point(at) or Regions.MEADOW.has_point(at):
+		return &"field"
+	if Regions.HILLS.has_point(at) or Regions.PLATEAU.has_point(at):
+		return &"hills"
+	return &"woodland"
 
 func add_prop(column: int, at: Vector2) -> void:
+	# Sample from the fixed anchor instead of consuming the placement RNG.
+	var variation := hash(Vector2i(at))
+	var region := scenery_region(at)
+	var pick := posmod(variation, 17)
+	var size: float = SIZES[posmod(variation >> 5, SIZES.size())]
+	var facing := -1.0 if (variation & 1) != 0 else 1.0
+	var is_tree := column == 0 or (column == 1 and region in [&"desert", &"field"] and pick < 4)
+	if column == 0 and region == &"jungle" and pick >= 14:
+		is_tree = false
+	var options: Array = TREE_CHOICES[region] if is_tree else (ROCK_CHOICES[region] if column <= 1 else GROUND_CHOICES[region])
+	var index: int = options[posmod(variation >> 13, options.size())]
+	var art: Texture2D = prop_textures[column]
+	var foot := PROP_FOOT
+	if index >= 0 and is_tree:
+		art = tree_textures[index]
+		foot = TREE_FOOT if index < 5 else VARIETY_FOOT
+		if region == &"jungle":
+			size *= 1.12
+	elif index >= 0:
+		art = scenery_textures[index]
+		foot = VARIETY_FOOT
+	elif is_tree:
+		art = prop_textures[0]
+	var prop := add_scenery_sprite(art, at, foot, Vector2(facing * size, size))
+	if not is_tree:
+		var shade: float = [0.91, 0.96, 1.0, 1.04][posmod(variation >> 20, 4)]
+		prop.self_modulate = Color(shade, shade, shade)
+	if column >= 2 and pick < 5:
+		var offset := Vector2(24.0 * facing, -8.0 if pick % 2 == 0 else 12.0)
+		var companion := at + offset
+		if not Regions.is_water(companion) and not near_road(companion, 38):
+			var details: Array = GROUND_CHOICES[region]
+			var detail: int = details[posmod(variation >> 22, details.size())]
+			if detail >= 0:
+				add_scenery_sprite(scenery_textures[detail], companion, VARIETY_FOOT, Vector2(-facing * 0.52, 0.52))
+
+func add_scenery_sprite(art: Texture2D, at: Vector2, foot: Vector2, display_scale: Vector2) -> Sprite2D:
 	var prop := Sprite2D.new()
-	prop.texture = prop_textures[column]
+	prop.texture = art
 	prop.position = at
 	prop.centered = false
-	prop.offset = -PROP_FOOT
-	if Regions.SNOW_REGION.has_point(at):
-		prop.self_modulate = Color("#bedde9")
-	elif Regions.DESERT_REGION.has_point(at):
-		prop.self_modulate = Color("#dcb389")
-	elif Regions.JUNGLE_REGION.has_point(at):
-		prop.self_modulate = Color("#91caa6") if column == 0 else Color("#acd0aa")
-		if column == 0:
-			prop.scale = Vector2.ONE * 1.25
-	elif Regions.FIELD_REGION.has_point(at):
-		prop.self_modulate = Color("#ead59a")
-	var variation := hash(Vector2i(at))
-	var tree := tree_variant(column, at, posmod(variation, 10))
-	if tree >= 0:
-		var factor := 0.76 + posmod(variation / 10, 10) * 0.034
-		prop.texture = tree_textures[tree]
-		prop.offset = -TREE_FOOT
-		prop.scale = Vector2(factor * (-1.0 if variation & 1 else 1.0), factor)
-		prop.self_modulate = Color.WHITE
+	prop.offset = -foot
+	prop.scale = display_scale
 	props.add_child(prop)
+	return prop
 
 func add_box(at: Vector2, dimensions: Vector2, fly_over := false) -> void:
 	var shape := RectangleShape2D.new()
