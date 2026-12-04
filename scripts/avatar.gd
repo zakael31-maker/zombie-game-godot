@@ -5,6 +5,7 @@ const RosterArt = preload("res://scripts/roster_art.gd")
 const Sheets = preload("res://scripts/sprite_library.gd")
 const TURN_MARGIN := PI / 8.0 + PI / 36.0
 const REST_ART := preload("res://art/characters/rest_poses.png")
+const SLEEP_CONTACT := preload("res://art/characters/sleep_contact.png")
 const REST_CELL := 128
 const REST_IDS := RosterArt.IDS + ["rot", "lilith"]
 const GAITS := [&"walk", &"run", &"crawl"]
@@ -178,15 +179,23 @@ func draw_rest() -> void:
 	var settling := 1.0 - smoothstep(0.0, 0.20, rest_time)
 	var breath := (1.0 - cos(rest_time * TAU / 2.5)) * 0.5
 	var anchor := rest_offset
-	var shadow_center := anchor + Vector2(0, -3.0 if horizontal else 0.0)
-	draw_set_transform(shadow_center, 0.0, Vector2(1.0, 0.30 if horizontal else 0.36))
-	draw_circle(Vector2.ZERO, 20.0 if horizontal else 13.0, Color("#18242158"))
-	var raised := settling * (1.5 if horizontal else 4.0)
-	draw_set_transform(anchor + Vector2(0, -raised), settling * (0.035 if horizontal else 0.09) * heading,
-		Vector2(heading, 1.0 + breath * (0.022 if horizontal else 0.035)))
-	var source := Rect2(rest_column * REST_CELL, (displayed_rest - 1) * REST_CELL,
-		REST_CELL, REST_CELL)
-	draw_texture_rect_region(REST_ART, Rect2(-32, -56, 64, 64), source)
+	var sleeping_pose := displayed_rest == 3
+	var raised := settling * (1.5 if horizontal else 4.0) if not sleeping_pose else 0.0
+	var angle := settling * (0.035 if horizontal else 0.09) * heading if not sleeping_pose else 0.0
+	var target := Rect2(-32, -56, 64, 64)
+	var source := Rect2(rest_column * REST_CELL, (displayed_rest - 1) * REST_CELL, REST_CELL, REST_CELL)
+	if not sleeping_pose:
+		var shadow_center := anchor + Vector2(0, -3.0 if horizontal else 0.0)
+		draw_set_transform(shadow_center, 0.0, Vector2(1.0, 0.30 if horizontal else 0.36))
+		draw_circle(Vector2.ZERO, 20.0 if horizontal else 13.0, Color("#18242158"))
+	else:
+		draw_set_transform(anchor, 0.0, Vector2(heading, 1.0))
+		var shadow_source := Rect2(source.position.x, 0, REST_CELL, REST_CELL)
+		draw_texture_rect_region(SLEEP_CONTACT, target, shadow_source)
+	# The sleeping sprite's baseline is local y=0. Scaling above it keeps the body planted.
+	var breath_amount := 0.012 if displayed_rest == 3 else (0.022 if horizontal else 0.035)
+	draw_set_transform(anchor + Vector2(0, -raised), angle, Vector2(heading, 1.0 + breath * breath_amount))
+	draw_texture_rect_region(REST_ART, target, source)
 	var trait_offset := Vector2(8.0 * heading, 23.0) if horizontal else Vector2(0, 9.0)
 	draw_set_transform(anchor + trait_offset - Vector2(0, raised))
 	draw_traits()
