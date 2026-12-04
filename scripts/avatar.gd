@@ -178,11 +178,12 @@ func draw_rest() -> void:
 	var settling := 1.0 - smoothstep(0.0, 0.20, rest_time)
 	var breath := (1.0 - cos(rest_time * TAU / 2.5)) * 0.5
 	var anchor := rest_offset
-	draw_set_transform(anchor, 0.0, Vector2(1.0, 0.36))
-	draw_circle(Vector2.ZERO, 23.0 if horizontal else 13.0, Color("#18242173"))
-	var raised := settling * (3.5 if horizontal else 5.0)
-	draw_set_transform(anchor + Vector2(0, -raised), settling * 0.09 * heading,
-		Vector2(heading, 1.0 + breath * (0.055 if horizontal else 0.035)))
+	var shadow_center := anchor + Vector2(0, -3.0 if horizontal else 0.0)
+	draw_set_transform(shadow_center, 0.0, Vector2(1.0, 0.30 if horizontal else 0.36))
+	draw_circle(Vector2.ZERO, 20.0 if horizontal else 13.0, Color("#18242158"))
+	var raised := settling * (1.5 if horizontal else 4.0)
+	draw_set_transform(anchor + Vector2(0, -raised), settling * (0.035 if horizontal else 0.09) * heading,
+		Vector2(heading, 1.0 + breath * (0.022 if horizontal else 0.035)))
 	var source := Rect2(rest_column * REST_CELL, (displayed_rest - 1) * REST_CELL,
 		REST_CELL, REST_CELL)
 	draw_texture_rect_region(REST_ART, Rect2(-32, -56, 64, 64), source)
