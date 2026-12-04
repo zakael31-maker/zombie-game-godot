@@ -16,6 +16,11 @@ const REGIONAL_ORDER := [&"duck", &"otter", &"pheasant", &"goat", &"fennec", &"s
 const JUNGLE_ART := preload("res://art/characters/jungle_fauna.png")
 const JUNGLE_ORDER := [&"tiger", &"macaque", &"parrot", &"monitor"]
 const TIGER_TERRITORY := 310.0
+const TIGER_WARNING := 0.46
+const TIGER_STRIKE_RADIUS := 21.0
+const TIGER_RECOVERY := 1.35
+const TIGER_ANIMATION := 0.24
+const TIGER_SIGHT_MEMORY := 0.6
 const COUNTER_SPECIES := [&"boar", &"oren", &"scorpion", &"snow_wolf"]
 const CELL := 96
 const RESIDENT_ART := preload("res://art/characters/resident_steps.png")
@@ -74,6 +79,9 @@ var regional := false
 var counterattacks := false
 var hunting := false
 var strike_windup := 0.0
+var strike_point := Vector2.ZERO
+var strike_animation := 0.0
+var sight_memory := 0.0
 var texture: AtlasTexture
 var ally_slot := -1
 var subdued := false
@@ -171,13 +179,15 @@ func receive_hit(amount: float) -> void:
 	alert = true
 	subdued = health == 0
 	if subdued:
+		stop_hunting()
+		strike_animation = 0.0
 		velocity = Vector2.ZERO
 	queue_redraw()
 
 func recruit(slot: int) -> void:
 	ally_slot = slot
-	hunting = false
-	strike_windup = 0.0
+	stop_hunting()
+	strike_animation = 0.0
 	subdued = false
 	alert = false
 	health = max_health
@@ -218,26 +228,49 @@ func task_goal(delta: float) -> Vector2:
 	return task.position
 
 func has_route_to(point: Vector2) -> bool:
-	return get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(position, point, 5)).is_empty()
+	return get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(position, point, 5, [player.get_rid()])).is_empty()
 
-func hunt_player(distance: float) -> bool:
+func stop_hunting() -> void:
+	hunting = false
+	strike_windup = 0.0
+	sight_memory = 0.0
+
+func hunt_player(distance: float, delta: float) -> bool:
 	if ally_slot >= 0 or kind != &"tiger":
 		return false
 	if home.distance_to(player.position) > TIGER_TERRITORY or position.distance_to(home) > TIGER_TERRITORY or player.faint_time > 0.0 or player.form() == &"bat":
-		hunting = false
+		stop_hunting()
 	elif hunting:
-		hunting = distance < 220.0
+		sight_memory = TIGER_SIGHT_MEMORY if has_route_to(player.position) else sight_memory - delta
+		if distance >= 220.0 or sight_memory <= 0.0:
+			stop_hunting()
 	elif distance < (65.0 if player.mode == &"crawl" else 138.0) and has_route_to(player.position):
 		hunting = true
+		sight_memory = TIGER_SIGHT_MEMORY
 		startle_time = 0.47
-	if not hunting:
-		strike_windup = 0.0
 	return hunting
 
+func aim_tiger_strike() -> void:
+	strike_point = player.position
+	var aim := strike_point - position
+	if absf(aim.x) > 2.0:
+		facing = signf(aim.x)
+	strike_windup = TIGER_WARNING
+
+func advance_tiger_strike(delta: float) -> void:
+	strike_windup = maxf(0.0, strike_windup - delta)
+	if strike_windup > 0.0:
+		return
+	strike_animation = TIGER_ANIMATION
+	retaliation = TIGER_RECOVERY
+	if player.position.distance_squared_to(strike_point) <= TIGER_STRIKE_RADIUS * TIGER_STRIKE_RADIUS and position.distance_to(player.position) <= 45.0:
+		player.try_receive_counter(self)
+
 func _physics_process(delta: float) -> void:
-	if hit_time > 0.0 or startle_time > 0.0:
+	if hit_time > 0.0 or startle_time > 0.0 or strike_animation > 0.0:
 		hit_time = maxf(0.0, hit_time - delta)
 		startle_time = maxf(0.0, startle_time - delta)
+		strike_animation = maxf(0.0, strike_animation - delta)
 		queue_redraw()
 	if ridden:
 		position = player.position
@@ -247,9 +280,15 @@ func _physics_process(delta: float) -> void:
 		queue_redraw()
 		return
 	if not is_instance_valid(player) or player.inside or subdued:
+		if hunting:
+			stop_hunting()
+			queue_redraw()
 		return
 	var distance := position.distance_to(player.position)
 	if ally_slot == -1 and distance > 920.0:
+		if hunting:
+			stop_hunting()
+			queue_redraw()
 		return
 	if conversation_time > 0.0:
 		conversation_time = maxf(0.0, conversation_time - delta)
@@ -260,7 +299,7 @@ func _physics_process(delta: float) -> void:
 	decision_timer -= delta
 	var direction := Vector2.ZERO
 	var pace := speed
-	var pursuing := hunt_player(distance)
+	var pursuing := hunt_player(distance, delta)
 	var scared := kind != &"tiger" and ally_slot < 0 and not is_resident() and distance < (38.0 if player.mode == &"crawl" else 79.0)
 	if kind in [&"hare", &"snow_hare"] and scared and not startled:
 		startle_time = 0.37
@@ -280,16 +319,13 @@ func _physics_process(delta: float) -> void:
 			direction = position.direction_to(target)
 			pace = maxf(76.0, player.velocity.length() * 1.08)
 	elif pursuing:
-		if distance > 28.0:
-			strike_windup = 0.0
+		if strike_windup > 0.0:
+			advance_tiger_strike(delta)
+		elif retaliation <= 0.0 and startle_time <= 0.0 and distance <= 28.0 and has_route_to(player.position):
+			aim_tiger_strike()
+		elif distance > 28.0 and strike_animation <= 0.0:
 			direction = position.direction_to(player.position)
 			pace *= 1.35
-		elif retaliation <= 0.0 and startle_time <= 0.0:
-			strike_windup += delta
-			if strike_windup >= 0.26:
-				if player.try_receive_counter(self):
-					retaliation = 1.45
-				strike_windup = 0.0
 	elif kind != &"tiger" and alert and counterattacks and distance < 205.0:
 		if distance > 27.0:
 			direction = position.direction_to(player.position)
@@ -353,8 +389,22 @@ func _draw() -> void:
 	draw_circle(Vector2.ZERO, 12.0, Color("#18282791"))
 	if marked:
 		draw_arc(Vector2.ZERO, 14.0, 0.0, TAU, 24, Color("#efce8a"), 1.4, true)
+	if strike_windup > 0.0:
+		var elapsed := 1.0 - strike_windup / TIGER_WARNING
+		var ring := strike_point - position
+		draw_set_transform(ring, 0, Vector2(1.0, 0.64))
+		draw_circle(Vector2.ZERO, TIGER_STRIKE_RADIUS, Color("#e66b4540"))
+		draw_arc(Vector2.ZERO, TIGER_STRIKE_RADIUS, 0, TAU, 32, Color("#ffd091"), 1.25, true)
+		if elapsed > 0.03:
+			draw_arc(Vector2.ZERO, TIGER_STRIKE_RADIUS, -PI * 0.5, -PI * 0.5 + TAU * elapsed, 24, Color("#f27455"), 3.0, true)
 	var recoil := impact * (sin(hit_time / 0.22 * PI) * 6.0)
-	draw_set_transform(Vector2(0, bob + (6.0 if subdued else 0.0)) + recoil, 0, Vector2(facing, 0.71 if subdued else 1.0))
+	var posture := 0.71 if subdued else 1.0
+	if strike_windup > 0.0:
+		posture = 0.84
+	elif strike_animation > 0.0:
+		current_art = regional_frames[kind][1]
+		recoil += position.direction_to(strike_point) * sin(strike_animation / TIGER_ANIMATION * PI) * 14.0
+	draw_set_transform(Vector2(0, bob + (6.0 if subdued else 0.0)) + recoil, 0, Vector2(facing, posture))
 	var tint: Color = [Color("#bad4a9"), Color("#c8aedf"), Color("#c2d4e0")][player.member.race] if ally_slot >= 0 else Color.WHITE
 	if hit_time > 0.0:
 		tint = tint.lerp(Color("#ff997c"), hit_time / 0.22 * 0.64)
@@ -364,9 +414,12 @@ func _draw() -> void:
 		var size := 60.0 if kind == &"tiger" else 48.0
 		draw_texture_rect(current_art, Rect2(-size * 0.5, -size * 88.0 / CELL, size, size), false, tint)
 	draw_set_transform(Vector2.ZERO)
-	if (startle_time > 0.0 or strike_windup > 0.0) and not subdued and hit_time <= 0.0:
-		draw_rect(Rect2(-1, -37, 2, 6), Color("#ffe2a2"))
-		draw_circle(Vector2(0, -28), 1.4, Color("#ffe2a2"))
+	if (startle_time > 0.0 or hunting) and not subdued and hit_time <= 0.0:
+		var height := -56.0 if kind == &"tiger" else -37.0
+		var warning := Color("#f39472") if hunting and startle_time <= 0.0 else Color("#ffe2a2")
+		draw_circle(Vector2(0, height + 5), 8.0, INK, true, -1, true)
+		draw_rect(Rect2(-1, height, 2, 6), warning)
+		draw_circle(Vector2(0, height + 9), 1.4, warning)
 	if subdued:
 		draw_arc(Vector2(0, -25), 7.0, 0.0, PI, 12, Color("#f6d597"), 1.4, true)
 	if ally_slot >= 0 or subdued:

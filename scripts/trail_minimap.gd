@@ -86,6 +86,23 @@ func draw_sector() -> void:
 			var finish := project_point(Vector2(x + 1, y + 1) * Log.CELL)
 			terrain.draw_rect(Rect2(start, finish - start), Color("#172724b0"))
 
+	for gate: Vector2 in Regions.JUNGLE_GATES:
+		if not sector.grow(1.0).has_point(gate):
+			continue
+		var cell := Vector2i((gate / Log.CELL).floor())
+		var index := cell.y * Log.GRID.x + cell.x
+		if index >= explored.size() or explored[index] == 0:
+			continue
+		var point := project_point(gate).clamp(Vector2(5, 5), terrain.size - Vector2(5, 5))
+		terrain.draw_colored_polygon(PackedVector2Array([
+			point + Vector2(0, -4), point + Vector2(4, 0),
+			point + Vector2(0, 4), point + Vector2(-4, 0),
+		]), Color("#182c25"))
+		terrain.draw_colored_polygon(PackedVector2Array([
+			point + Vector2(0, -2.5), point + Vector2(2.5, 0),
+			point + Vector2(0, 2.5), point + Vector2(-2.5, 0),
+		]), Color("#f0c886"))
+
 func draw_marker() -> void:
 	if not sector.has_area():
 		return

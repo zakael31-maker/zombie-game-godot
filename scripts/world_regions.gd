@@ -93,9 +93,13 @@ const SIGNPOSTS := [
 	[Vector2(12165, 2580), "남쪽 고갯길은 비취 정글로 이어져요."],
 	[Vector2(11715, 3496), "서쪽은 붉은모래 사막, 북쪽은 서리솔 설원"],
 ]
+# Road crossings on the two borders shared with the jungle.
+const JUNGLE_GATES := [Vector2(9728, 3557), Vector2(12081, 2688)]
 const LANTERNS := [
 	Vector2(1168, 637), Vector2(1324, 575), Vector2(1451, 592),
 	Vector2(1533, 511), Vector2(1628, 619), Vector2(1815, 514),
+	Vector2(9690, 3520), Vector2(9770, 3591),
+	Vector2(12046, 2664), Vector2(12116, 2713),
 ]
 const HABITATS := [
 	[&"hare", Vector2(555, 608)], [&"hare", Vector2(690, 567)], [&"deer", Vector2(860, 418)],
