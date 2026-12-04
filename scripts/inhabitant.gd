@@ -9,9 +9,13 @@ const FAUNA_CADENCE := {
 	&"deer": 0.18, &"fox": 0.29, &"frog": 0.31, &"boar": 0.21, &"sheep": 0.24,
 	&"duck": 0.26, &"otter": 0.30, &"pheasant": 0.33, &"goat": 0.19,
 	&"fennec": 0.29, &"scorpion": 0.39, &"snow_hare": 0.26, &"snow_wolf": 0.18,
+	&"tiger": 0.23, &"macaque": 0.28, &"parrot": 0.32, &"monitor": 0.31,
 }
 const REGIONAL_ART := preload("res://art/characters/regional_fauna.png")
 const REGIONAL_ORDER := [&"duck", &"otter", &"pheasant", &"goat", &"fennec", &"scorpion", &"snow_hare", &"snow_wolf"]
+const JUNGLE_ART := preload("res://art/characters/jungle_fauna.png")
+const JUNGLE_ORDER := [&"tiger", &"macaque", &"parrot", &"monitor"]
+const TIGER_TERRITORY := 310.0
 const COUNTER_SPECIES := [&"boar", &"oren", &"scorpion", &"snow_wolf"]
 const CELL := 96
 const RESIDENT_ART := preload("res://art/characters/resident_steps.png")
@@ -40,6 +44,10 @@ const DATA := {
 	&"scorpion": ["모래전갈", 7, 43.0, ""],
 	&"snow_hare": ["눈토끼", 4, 66.0, ""],
 	&"snow_wolf": ["설원늑대", 12, 72.0, ""],
+	&"tiger": ["호랑이", 16, 78.0, ""],
+	&"macaque": ["정글원숭이", 6, 65.0, ""],
+	&"parrot": ["비취앵무", 4, 60.0, ""],
+	&"monitor": ["왕도마뱀", 8, 52.0, ""],
 	&"mira": ["미라", 7, 34.0, "등불이 밝힌 길을 따라 동쪽으로 가면 가시덤불 언덕이 나와요."],
 	&"oren": ["오렌", 10, 44.0, "나는 등불 마을 경비원이에요. 초원의 양 떼를 놀라게 하지 말아 주세요."],
 	&"elara": ["엘라라", 7, 33.0, "남쪽 길은 이끼물 습지로 이어져요. 갈대 옆에는 개구리가 모인답니다."],
@@ -64,6 +72,8 @@ var max_health: int
 var speed: float
 var regional := false
 var counterattacks := false
+var hunting := false
+var strike_windup := 0.0
 var texture: AtlasTexture
 var ally_slot := -1
 var subdued := false
@@ -95,10 +105,11 @@ func configure(species: StringName, at: Vector2, actor: CharacterBody2D, seed_va
 	health = max_health
 	speed = profile[2]
 	dialogue = profile[3]
-	regional = kind in REGIONAL_ORDER
-	counterattacks = kind in COUNTER_SPECIES
+	var jungle := kind in JUNGLE_ORDER
+	regional = jungle or kind in REGIONAL_ORDER
+	counterattacks = kind == &"tiger" or kind in COUNTER_SPECIES
 	if regional:
-		cache_steps(regional_frames, REGIONAL_ORDER, REGIONAL_ART)
+		cache_steps(regional_frames, JUNGLE_ORDER if jungle else REGIONAL_ORDER, JUNGLE_ART if jungle else REGIONAL_ART)
 		texture = regional_frames[kind][0]
 	elif kind != &"horse" and not textures.has(kind):
 		var index := ART_ORDER.find(kind)
@@ -165,6 +176,8 @@ func receive_hit(amount: float) -> void:
 
 func recruit(slot: int) -> void:
 	ally_slot = slot
+	hunting = false
+	strike_windup = 0.0
 	subdued = false
 	alert = false
 	health = max_health
@@ -207,6 +220,20 @@ func task_goal(delta: float) -> Vector2:
 func has_route_to(point: Vector2) -> bool:
 	return get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(position, point, 5)).is_empty()
 
+func hunt_player(distance: float) -> bool:
+	if ally_slot >= 0 or kind != &"tiger":
+		return false
+	if home.distance_to(player.position) > TIGER_TERRITORY or position.distance_to(home) > TIGER_TERRITORY or player.faint_time > 0.0 or player.form() == &"bat":
+		hunting = false
+	elif hunting:
+		hunting = distance < 220.0
+	elif distance < (65.0 if player.mode == &"crawl" else 138.0) and has_route_to(player.position):
+		hunting = true
+		startle_time = 0.47
+	if not hunting:
+		strike_windup = 0.0
+	return hunting
+
 func _physics_process(delta: float) -> void:
 	if hit_time > 0.0 or startle_time > 0.0:
 		hit_time = maxf(0.0, hit_time - delta)
@@ -233,7 +260,8 @@ func _physics_process(delta: float) -> void:
 	decision_timer -= delta
 	var direction := Vector2.ZERO
 	var pace := speed
-	var scared := ally_slot < 0 and not is_resident() and distance < (38.0 if player.mode == &"crawl" else 79.0)
+	var pursuing := hunt_player(distance)
+	var scared := kind != &"tiger" and ally_slot < 0 and not is_resident() and distance < (38.0 if player.mode == &"crawl" else 79.0)
 	if kind in [&"hare", &"snow_hare"] and scared and not startled:
 		startle_time = 0.37
 	startled = scared
@@ -251,7 +279,18 @@ func _physics_process(delta: float) -> void:
 		if position.distance_to(target) > 14.0:
 			direction = position.direction_to(target)
 			pace = maxf(76.0, player.velocity.length() * 1.08)
-	elif alert and counterattacks and distance < 205.0:
+	elif pursuing:
+		if distance > 28.0:
+			strike_windup = 0.0
+			direction = position.direction_to(player.position)
+			pace *= 1.35
+		elif retaliation <= 0.0 and startle_time <= 0.0:
+			strike_windup += delta
+			if strike_windup >= 0.26:
+				if player.try_receive_counter(self):
+					retaliation = 1.45
+				strike_windup = 0.0
+	elif kind != &"tiger" and alert and counterattacks and distance < 205.0:
 		if distance > 27.0:
 			direction = position.direction_to(player.position)
 			pace *= 1.45
@@ -304,7 +343,7 @@ func _draw() -> void:
 	var bob: float = [0.0, -3.0, -6.0, -2.0][hop_frame] if hopping else -roundf(absf(sin(stride)) * (1.0 if walking_resident else 2.0))
 	if regional and moving and not subdued:
 		current_art = regional_frames[kind][1 if hop_frame in [1, 2] else 0]
-		if kind == &"snow_hare":
+		if kind in [&"snow_hare", &"macaque"]:
 			bob = [0.0, -3.0, -6.0, -2.0][hop_frame]
 		elif kind == &"scorpion":
 			bob = 0.0
@@ -322,9 +361,10 @@ func _draw() -> void:
 	if kind == &"horse":
 		FormArt.draw_on(self, &"horse", stride, moving, startled)
 	else:
-		draw_texture_rect(current_art, Rect2(-24, -44, 48, 48), false, tint)
+		var size := 60.0 if kind == &"tiger" else 48.0
+		draw_texture_rect(current_art, Rect2(-size * 0.5, -size * 88.0 / CELL, size, size), false, tint)
 	draw_set_transform(Vector2.ZERO)
-	if startle_time > 0.0 and not subdued and hit_time <= 0.0:
+	if (startle_time > 0.0 or strike_windup > 0.0) and not subdued and hit_time <= 0.0:
 		draw_rect(Rect2(-1, -37, 2, 6), Color("#ffe2a2"))
 		draw_circle(Vector2(0, -28), 1.4, Color("#ffe2a2"))
 	if subdued:

@@ -42,11 +42,6 @@ func _ready() -> void:
 	add_box(Vector2(w + 20, h / 2), Vector2(40, h + 80))
 	add_box(Vector2(w / 2, -20), Vector2(w, 40))
 	add_box(Vector2(w / 2, h + 20), Vector2(w, 40))
-	# The southeastern slot has no terrain. Both edges must block flying forms too.
-	var corner := Regions.DESERT_REGION.end.x
-	var seam := Regions.SNOW_REGION.end.y
-	add_box(Vector2(corner + 20, seam + (h - seam) * 0.5), Vector2(40, h - seam))
-	add_box(Vector2((corner + w) * 0.5, seam + 20), Vector2(w - corner, 40))
 
 func build_ground() -> void:
 	var tiles := TileSet.new()
@@ -117,14 +112,22 @@ func place_props() -> void:
 	populate_props(Regions.FIELD_REGION, 950, 708)
 	populate_props(Regions.DESERT_REGION, 520, 709)
 	populate_props(Regions.SNOW_REGION, 850, 710)
+	populate_props(Regions.JUNGLE_REGION, 1420, 711)
 
 func populate_props(area: Rect2, attempts: int, seed_value: int, original := false) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var solid_positions: Array[Vector2] = []
+	var roads := Regions.ROADS
+	if original:
+		roads = Regions.ORIGINAL_ROADS
+	elif Regions.HEARTLAND.encloses(area):
+		roads = Regions.ORIGINAL_ROADS + Regions.NEW_ROADS
+	elif area != Regions.JUNGLE_REGION:
+		roads = Regions.ORIGINAL_ROADS + Regions.NEW_ROADS + Regions.REGIONAL_ROADS
 	for attempt in attempts:
 		var point := Vector2(rng.randi_range(int(area.position.x) + 40, int(area.end.x) - 40), rng.randi_range(int(area.position.y) + 80, int(area.end.y) - 40))
-		if Regions.is_water(point) or near_road(point, 64, Regions.ORIGINAL_ROADS if original else (Regions.ORIGINAL_ROADS + Regions.NEW_ROADS if Regions.HEARTLAND.has_point(point) else Regions.ROADS)):
+		if Regions.is_water(point) or near_road(point, 64, roads):
 			continue
 		var kind := rng.randi_range(0, 3)
 		if Regions.MEADOW.has_point(point) or area in [Regions.FIELDS, Regions.FIELD_REGION]:
@@ -133,6 +136,8 @@ func populate_props(area: Rect2, attempts: int, seed_value: int, original := fal
 			kind = 1
 		if area == Regions.DESERT_REGION:
 			kind = 1 if rng.randf() < 0.64 else 3
+		elif area == Regions.JUNGLE_REGION and kind == 1:
+			kind = 0 if rng.randf() < 0.68 else 3
 		elif area == Regions.SNOW_REGION and kind == 2:
 			kind = 1
 		if Regions.VILLAGE.has_point(point) and kind != 2:
@@ -146,6 +151,8 @@ func populate_props(area: Rect2, attempts: int, seed_value: int, original := fal
 		if kind == 0 or kind == 1:
 			solid_positions.append(point)
 		if Regions.HEARTLAND.has_point(point) and near_road(point, 64, Regions.REGIONAL_ROADS if not original else Regions.NEW_ROADS + Regions.REGIONAL_ROADS):
+			continue
+		if area != Regions.JUNGLE_REGION and near_road(point, 64, Regions.JUNGLE_ROADS):
 			continue
 		add_prop(kind, point)
 		if kind == 0 or kind == 1:
@@ -193,6 +200,10 @@ func add_prop(column: int, at: Vector2) -> void:
 		prop.self_modulate = Color("#bedde9")
 	elif Regions.DESERT_REGION.has_point(at):
 		prop.self_modulate = Color("#dcb389")
+	elif Regions.JUNGLE_REGION.has_point(at):
+		prop.self_modulate = Color("#91caa6") if column == 0 else Color("#acd0aa")
+		if column == 0:
+			prop.scale = Vector2.ONE * 1.25
 	elif Regions.FIELD_REGION.has_point(at):
 		prop.self_modulate = Color("#ead59a")
 	props.add_child(prop)

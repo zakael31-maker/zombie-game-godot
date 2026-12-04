@@ -75,7 +75,7 @@ func snapshot() -> Dictionary:
 	return {"allies": allies.map(func(actor): return actor.spawn_index), "respawns": respawns, "seen": seen, "mount": mount.spawn_index if is_instance_valid(mount) else -1}
 
 func assist_player(source: CharacterBody2D) -> void:
-	notify("%s의 반격! 체력 −2" % source.title)
+	notify("%s의 %s! 체력 −2" % [source.title, "습격" if source.kind == &"tiger" else "반격"])
 	for ally in allies:
 		if not is_instance_valid(ally.task):
 			ally.assign_task(source, false)
