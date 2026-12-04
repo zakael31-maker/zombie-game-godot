@@ -15,6 +15,8 @@ const WALK_SCALE := 2.6
 const ACCELERATION := 1800.0
 const BRAKING := 2600.0
 const GAIT_REFERENCE_SPEED := {&"walk": 140.0, &"run": 245.0, &"crawl": 65.0}
+const RUN_ENTER_PACE := 1.14
+const RUN_LEAVE_PACE := 1.02
 const RUN_MULTIPLIER := 1.7
 const CRAWL_MULTIPLIER := 0.45
 const ACTION_DURATION := {&"attack": 0.5, &"eat": 0.6}
@@ -278,6 +280,11 @@ func _physics_process(delta: float) -> void:
 	var clip := mode if actual_speed > 5.0 else &"idle"
 	if mode == &"rest":
 		clip = &"rest"
+	if clip == &"run" and not riding and form() == &"":
+		var walk_speed := base_speed * WALK_SCALE
+		var threshold := RUN_LEAVE_PACE if avatar.motion_action == &"run" else RUN_ENTER_PACE
+		if actual_speed < walk_speed * threshold:
+			clip = &"walk"
 	var facing_input := world_motion if actual_speed > 12.0 else movement
-	var cadence := actual_speed / float(GAIT_REFERENCE_SPEED.get(mode, 140.0))
+	var cadence := actual_speed / float(GAIT_REFERENCE_SPEED.get(clip, 140.0))
 	avatar.present(clip, facing_input, delta, cadence)

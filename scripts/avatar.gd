@@ -15,6 +15,9 @@ var gesture_time := 0.0
 var previous_gesture: StringName = &""
 var animal_phase := 0.0
 var saddle := Vector2.ZERO
+var gait_phase := 0.0
+var gait_pause := 1.0
+var body_posture := 1.0
 var motion_action: StringName = &"idle"
 var heading := 1.0
 var stride := 0.0
@@ -34,6 +37,9 @@ func configure(profile: Dictionary) -> void:
 func load_member_art() -> void:
 	if not member.is_empty():
 		sprite.sprite_frames = Sheets.get_frames(member.id)
+		body_posture = 1.0
+		gait_phase = 0.0
+		gait_pause = 1.0
 	present(&"idle", Vector2.ZERO, 0.0)
 
 func present(action: StringName, direction: Vector2, delta: float, pace := 1.0) -> void:
@@ -41,14 +47,15 @@ func present(action: StringName, direction: Vector2, delta: float, pace := 1.0) 
 		var previous_direction := Vector2.DOWN.rotated(facing * PI / 4.0)
 		if absf(previous_direction.angle_to(direction)) > TURN_MARGIN:
 			facing = Sheets.facing_from_vector(direction)
-		if absf(direction.x) > 0.001:
-			heading = signf(direction.x)
+		if facing not in [0, 4]:
+			heading = -1.0 if facing in [1, 2, 3] else 1.0
 	motion_action = action
 	var seated := mounted and action in GAITS
 	var chosen := &"idle" if seated else action
 	var clip := Sheets.key(chosen, facing)
+	var has_action_clip := sprite.sprite_frames != null and sprite.sprite_frames.has_animation(clip)
 	if sprite.sprite_frames and not sprite.sprite_frames.has_animation(clip):
-		if action == &"run":
+		if action in [&"run", &"crawl"]:
 			clip = Sheets.key(&"walk", facing)
 		if not sprite.sprite_frames.has_animation(clip):
 			clip = Sheets.key(&"idle", facing)
@@ -64,37 +71,45 @@ func present(action: StringName, direction: Vector2, delta: float, pace := 1.0) 
 	if (action == &"attack" or action == &"eat") and gesture_time < 0.25:
 		lunge = Vector2.DOWN.rotated(facing * PI / 4.0) * sin(gesture_time / 0.25 * PI) * 5.0
 	var posture := 0.81 if mounted else 1.0
-	if dressed and rest_pose > 0:
-		posture = [1.0, 0.83, 0.64, 0.55][rest_pose]
-	elif dressed and action == &"crawl":
-		posture = 0.68
+	if rest_pose > 0 and (dressed or not has_action_clip):
+		posture = [1.0, 0.86, 0.72, 0.62][rest_pose]
+	elif action == &"crawl" and (dressed or not has_action_clip):
+		posture = 0.72
+	var posture_step := 4.5 * delta
+	body_posture = move_toward(body_posture, posture, posture_step)
 	var cycle_rate := 17.0 if form == &"bat" else clampf(pace * 14.0, 4.0, 26.0)
 	animal_phase = fposmod(animal_phase + delta * cycle_rate, TAU)
 	saddle = FormArt.mount_seat(facing, animal_phase, seated, action == &"run") if mounted else Vector2.ZERO
-	sprite.position = Vector2(0, -56.0 * posture) + saddle + lunge
+	sprite.position = Vector2(0, -56.0 * body_posture) + saddle + lunge
 	if using_sheet:
 		var resolution := sprite.sprite_frames.get_frame_texture(clip, 0).get_width() / float(Sheets.CELL.x)
-		var display_scale := Vector2(1.0, posture) / resolution
-		if sprite.scale != display_scale:
-			sprite.scale = display_scale
-			sprite.offset = Vector2(-32, 0) * resolution
-		var moving_clip := clip.get_slice("_", 0) in GAITS
-		var rate := clampf(pace, 0.1, 1.45) if moving_clip else 1.0
-		if sprite.animation != clip:
-			var previous_clip := sprite.animation
-			var phase := 0.0
-			if moving_clip and previous_clip.get_slice("_", 0) in GAITS and sprite.sprite_frames.has_animation(previous_clip):
-				phase = (sprite.frame + sprite.frame_progress) / sprite.sprite_frames.get_frame_count(previous_clip)
-			sprite.play(clip)
-			var frame_position := phase * sprite.sprite_frames.get_frame_count(clip)
-			sprite.set_frame_and_progress(floori(frame_position), fposmod(frame_position, 1.0))
-		elif not sprite.is_playing() and sprite.frame == 0:
-			sprite.play(clip)
-		sprite.speed_scale = rate
+		sprite.scale = Vector2(1.0, body_posture) / resolution
+		sprite.offset = Vector2(-32, 0) * resolution
+		var moving_clip := action in GAITS and chosen == action and clip.get_slice("_", 0) in GAITS
+		if moving_clip:
+			present_gait(clip, delta, pace)
+		else:
+			gait_pause += delta
+			if sprite.animation != clip or (not sprite.is_playing() and sprite.frame == 0):
+				sprite.play(clip)
 	else:
 		walking = action in GAITS
 		stride = stride + delta * 15.0 if walking else 0.0
 	queue_redraw()
+
+func present_gait(clip: StringName, delta: float, pace: float) -> void:
+	var frames := sprite.sprite_frames.get_frame_count(clip)
+	if gait_pause >= 0.18:
+		gait_phase = 0.0
+	gait_pause = 0.0
+	# Measure the phase from actual travel so turning and changing gait keep the planted step.
+	var cycles_per_second := sprite.sprite_frames.get_animation_speed(clip) / float(frames)
+	gait_phase = fposmod(gait_phase + delta * cycles_per_second * clampf(pace, 0.0, 1.65), 1.0)
+	if sprite.animation != clip:
+		sprite.animation = clip
+	sprite.pause()
+	var frame := gait_phase * frames
+	sprite.set_frame_and_progress(floori(frame), fposmod(frame, 1.0))
 
 func restart_clip() -> void:
 	gesture_time = 0.0
