@@ -7,6 +7,9 @@ const HOUSES_ART := preload("res://art/terrain/fernwood/buildings.png")
 const BUILDING_CELL := 256
 const BUILDING_ART_WIDTHS := [224.0, 224.0, 224.0, 140.0]
 const PROPS := preload("res://art/terrain/fernwood/props.png")
+const TREE_ART := preload("res://art/terrain/fernwood/trees.png")
+const TREE_CELL := 160
+const TREE_FOOT := Vector2(80, 144)
 const Landmark = preload("res://scripts/trail_landmark.gd")
 const Coverage = preload("res://scripts/terrain_coverage.gd")
 const Regions = preload("res://scripts/world_regions.gd")
@@ -17,6 +20,7 @@ const PROP_SIZE := Vector2i(128, 128)
 const PROP_FOOT := Vector2(64, 108)
 
 var prop_textures: Array[AtlasTexture] = []
+var tree_textures: Array[AtlasTexture] = []
 
 @onready var ground: TileMapLayer = $Ground
 @onready var props: Node2D = $Props
@@ -31,6 +35,12 @@ func _ready() -> void:
 		region.region = Rect2(Vector2(column * PROP_SIZE.x, 0), PROP_SIZE)
 		region.filter_clip = true
 		prop_textures.append(region)
+	for column in 5:
+		var region := AtlasTexture.new()
+		region.atlas = TREE_ART
+		region.region = Rect2(column * TREE_CELL, 0, TREE_CELL, TREE_CELL)
+		region.filter_clip = true
+		tree_textures.append(region)
 	place_props()
 	for point: Vector2 in Regions.LANTERNS:
 		add_landmark(point, false)
@@ -190,6 +200,24 @@ func add_landmark(point: Vector2, is_sign: bool) -> void:
 	landmark.is_sign = is_sign
 	props.add_child(landmark)
 
+func tree_variant(column: int, at: Vector2, pattern: int) -> int:
+	if Regions.DESERT_REGION.has_point(at):
+		# Use old solid prop anchors, keeping the walkable map and old saves intact.
+		return 3 if column == 1 and pattern < 3 else -1
+	if column == 1 and (Regions.FIELD_REGION.has_point(at) or Regions.FIELDS.has_point(at)) and pattern < 2:
+		return 0 if pattern == 0 else 1
+	if column != 0:
+		return -1
+	if Regions.SNOW_REGION.has_point(at):
+		return 2 if pattern < 9 else 1
+	if Regions.JUNGLE_REGION.has_point(at):
+		return 4 if pattern < 8 else 3
+	if Regions.FIELD_REGION.has_point(at) or Regions.FIELDS.has_point(at):
+		return 0 if pattern < 7 else 1
+	if Regions.LAKE_REGION.has_point(at) or Regions.LAKESHORE.has_point(at):
+		return 1 if pattern < 6 else (0 if pattern < 8 else -1)
+	return 0 if pattern < 3 else (1 if pattern < 6 else -1)
+
 func add_prop(column: int, at: Vector2) -> void:
 	var prop := Sprite2D.new()
 	prop.texture = prop_textures[column]
@@ -206,6 +234,14 @@ func add_prop(column: int, at: Vector2) -> void:
 			prop.scale = Vector2.ONE * 1.25
 	elif Regions.FIELD_REGION.has_point(at):
 		prop.self_modulate = Color("#ead59a")
+	var variation := hash(Vector2i(at))
+	var tree := tree_variant(column, at, posmod(variation, 10))
+	if tree >= 0:
+		var factor := 0.76 + posmod(variation / 10, 10) * 0.034
+		prop.texture = tree_textures[tree]
+		prop.offset = -TREE_FOOT
+		prop.scale = Vector2(factor * (-1.0 if variation & 1 else 1.0), factor)
+		prop.self_modulate = Color.WHITE
 	props.add_child(prop)
 
 func add_box(at: Vector2, dimensions: Vector2, fly_over := false) -> void:

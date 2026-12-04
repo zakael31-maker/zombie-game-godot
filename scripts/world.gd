@@ -9,6 +9,9 @@ const Log = preload("res://scripts/travel_log.gd")
 const Regions = preload("res://scripts/world_regions.gd")
 const Player = preload("res://scenes/player.tscn")
 const Roster = preload("res://scripts/roster.gd")
+const DESKTOP_ZOOM := 4.0 / 3.0
+const MOBILE_OUTDOOR_ZOOM := 1.55
+const MOBILE_ROOM_ZOOM := 1.22
 const KEY_ACTIONS := {
 	&"preview_attack": &"attack", &"preview_bite": &"bite", &"preview_run": &"run",
 	&"preview_crawl": &"crawl", &"preview_rest": &"rest",
@@ -35,8 +38,7 @@ func _ready() -> void:
 	player.member = member
 	player.stick = hud.stick
 	var camera := player.get_node("Camera2D") as Camera2D
-	if OS.has_feature("pc"):
-		camera.zoom = Vector2.ONE * (4.0 / 3.0)
+	update_camera_zoom(camera, false)
 	camera.limit_left = 0
 	camera.limit_top = 0
 	camera.limit_right = int(TrailMap.BOUNDS.end.x)
@@ -130,6 +132,7 @@ func use_landmark(context: Dictionary) -> void:
 			player.room_name = ""
 			site_id = &""
 			player.land_at(door_return)
+			update_camera_zoom(player.get_node("Camera2D"), false)
 			set_camera_limits(Regions.BOUNDS)
 			interior.queue_free()
 			interior = null
@@ -168,10 +171,15 @@ func update_room_camera() -> void:
 	if not is_instance_valid(interior):
 		return
 	var camera: Camera2D = player.get_node("Camera2D")
+	update_camera_zoom(camera, true)
 	var center: Vector2 = interior.position + interior.room_size * 0.5
 	var viewport_size := get_viewport().get_visible_rect().size / camera.zoom
 	var bounds: Vector2 = (interior.room_size + Vector2(64, 64)).max(viewport_size)
 	set_camera_limits(Rect2(center - bounds * 0.5, bounds))
+
+func update_camera_zoom(camera: Camera2D, indoors: bool) -> void:
+	var zoom := DESKTOP_ZOOM if OS.has_feature("pc") else (MOBILE_ROOM_ZOOM if indoors else MOBILE_OUTDOOR_ZOOM)
+	camera.zoom = Vector2.ONE * zoom
 
 func set_camera_limits(bounds: Rect2) -> void:
 	var camera: Camera2D = player.get_node("Camera2D")
