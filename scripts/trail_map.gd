@@ -114,9 +114,11 @@ func decorate_terrain() -> void:
 	var desert := Regions.DESERT_REGION
 	var snow := Regions.SNOW_REGION
 	var field := Regions.FIELD_REGION
+	var jungle := Regions.JUNGLE_REGION
 	surface.set_shader_parameter("desert_bounds", Vector4(desert.position.x, desert.position.y, desert.end.x, desert.end.y))
 	surface.set_shader_parameter("snow_bounds", Vector4(snow.position.x, snow.position.y, snow.end.x, snow.end.y))
 	surface.set_shader_parameter("field_bounds", Vector4(field.position.x, field.position.y, field.end.x, field.end.y))
+	surface.set_shader_parameter("jungle_bounds", Vector4(jungle.position.x, jungle.position.y, jungle.end.x, jungle.end.y))
 	var districts := PackedVector4Array()
 	var tints := PackedVector3Array()
 	for entry: Array in Regions.AREAS:

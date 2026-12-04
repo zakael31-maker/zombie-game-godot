@@ -8,6 +8,7 @@ uniform vec3 district_tints[12];
 uniform vec4 desert_bounds;
 uniform vec4 snow_bounds;
 uniform vec4 field_bounds;
+uniform vec4 jungle_bounds;
 varying vec2 world_point;
 varying vec4 surface_tint;
 
@@ -65,6 +66,37 @@ vec3 road_gravel(vec3 dirt, vec2 p, float edge) {
 	return dirt;
 }
 
+vec3 trail_verge(vec3 color, vec2 p, float edge, float moss, float dry, float snow) {
+	vec2 cell = floor(p / 15.0);
+	vec2 detail = mod(p, 15.0) - floor(4.0 + scatter_offset(cell + 45.0) * 7.0);
+	float seed = hash_cell(cell + vec2(28.0, 91.0));
+	float wear = smoothstep(-11.0, 4.0, edge) * (1.0 - smoothstep(11.0, 24.0, edge));
+	if (seed < 0.31 * wear) {
+		float pebble = step(abs(detail.x) + abs(detail.y) * 1.5, 2.7);
+		vec3 stone = mix(vec3(0.51, 0.41, 0.30), vec3(0.66, 0.69, 0.69), snow);
+		color = mix(color, stone * (0.72 + 0.25 * step(detail.y, 0.0)), pebble * 0.66);
+	} else if (seed > 0.61 && detail.y >= -3.0 && detail.y <= 1.0) {
+		float blade = step(abs(detail.x - floor(detail.y * 0.5)), 0.35);
+		vec3 tuft = mix(vec3(0.32, 0.44, 0.21), vec3(0.65, 0.49, 0.27), dry);
+		color = mix(color, tuft * (0.85 + moss * 0.24), blade * wear * (1.0 - snow) * 0.72);
+	}
+	return color;
+}
+
+vec3 shore_reeds(vec3 bank, vec2 p, float shore, float climate) {
+	vec2 cell = floor(p / 20.0);
+	vec2 reed = mod(p, 20.0) - floor(5.0 + scatter_offset(cell + 63.0) * 10.0);
+	float seed = hash_cell(cell + vec2(32.0, 13.0));
+	float patches = smoothstep(0.28, 0.60, field_noise(p / 67.0));
+	if (seed < patches * 0.50 && reed.y >= -6.0 && reed.y <= 2.0) {
+		float blade = step(abs(reed.x), 0.35);
+		blade = max(blade, step(abs(abs(reed.x) - floor(1.0 - reed.y * 0.52)), 0.35));
+		float verge = smoothstep(0.0, 4.0, shore) * (1.0 - smoothstep(11.0, 17.0, shore));
+		bank = mix(bank, vec3(0.37, 0.48, 0.23) + step(reed.y, -3.5) * vec3(0.10, 0.08, 0.03), blade * verge * climate);
+	}
+	return bank;
+}
+
 float district_weight(vec2 point, vec4 bounds) {
 	vec2 edge = min(point - bounds.xy, bounds.zw - point);
 	return smoothstep(-90.0, 90.0, min(edge.x, edge.y));
@@ -90,6 +122,13 @@ void fragment() {
 	float desert = district_weight(p, desert_bounds);
 	float snow = district_weight(p, snow_bounds);
 	float field = district_weight(p, field_bounds);
+	float jungle = district_weight(p, jungle_bounds);
+	if (jungle > 0.0) {
+		float canopy = field_noise(p / 115.0 + vec2(39.0, 21.0));
+		float green = smoothstep(0.36, 0.69, canopy);
+		vec3 shaded = grass * mix(vec3(0.72, 0.83, 0.80), vec3(1.23, 1.19, 1.03), green);
+		grass = mix(grass, shaded, jungle * 0.78);
+	}
 	if (field > 0.0) {
 		vec3 meadow = grass * vec3(1.63, 1.22, 0.73) + vec3(0.063, 0.036, 0.008) * (0.5 + moss);
 		grass = mix(grass, meadow, field);
@@ -118,6 +157,10 @@ void fragment() {
 	vec3 ground_color = mix(grass, border, 1.0 - smoothstep(5.0, 12.0, road_edge));
 	ground_color = mix(ground_color, dirt, 1.0 - smoothstep(-4.0, 1.0, road_edge));
 
+	if (road_edge > -12.0 && road_edge < 24.0) {
+		ground_color = trail_verge(ground_color, p, road_edge, moss, max(desert, field * 0.66), snow);
+	}
+
 	float shore = distances.g * 64.0 - 40.0 + sin(p.x * 0.11 + p.y * 0.17) * 1.2 + (grain - 0.5) * 1.8;
 	if (shore < 16.0) {
 		vec3 water = ground_tile(6.0 + floor(variant * 2.0), vec2(texel.x, p.y));
@@ -126,10 +169,17 @@ void fragment() {
 		float ripple = (1.0 - smoothstep(0.65, 1.8, abs(shore + 7.0 + sin(TIME * 1.25 + p.x * 0.037) * 2.4)));
 		float broken = smoothstep(0.22, 0.82, sin(p.x * 0.055 + p.y * 0.075 - TIME * 0.65));
 		water += ripple * broken * vec3(0.08, 0.12, 0.10);
+		float shallows = smoothstep(-30.0, -10.0, shore) * (1.0 - smoothstep(-4.0, 0.0, shore));
+		float glints = sin(p.y * 0.47 + sin(p.x * 0.11 + TIME * 0.8) * 1.1 - TIME * 1.2);
+		float streaks = smoothstep(0.62, 0.88, field_noise((p + vec2(TIME * 5.0, 0.0)) / vec2(35.0, 9.0)));
+		water += vec3(0.085, 0.12, 0.11) * shallows * step(0.85, glints) * streaks;
 		water = mix(water, water * vec3(0.86, 1.08, 1.37) + vec3(0.021, 0.038, 0.049), snow);
 		vec3 wet_bank = grass * mix(vec3(0.78, 0.84, 0.82), vec3(0.90, 0.93, 0.88), moss);
 		wet_bank += vec3(0.105, 0.086, 0.028) * (0.65 + 0.45 * terrain_tone);
 		vec3 bank = mix(grass, wet_bank, 1.0 - smoothstep(4.0, 12.0, shore));
+		if (shore > 0.0 && max(desert, snow) < 0.99) {
+			bank = shore_reeds(bank, p, shore, 1.0 - max(desert, snow));
+		}
 		ground_color = mix(ground_color, bank, 1.0 - smoothstep(10.0, 16.0, shore));
 		ground_color = mix(ground_color, water, 1.0 - smoothstep(-1.6, 0.7, shore));
 	}
