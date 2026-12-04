@@ -13,6 +13,7 @@ var hud: Control
 var population: Array[CharacterBody2D] = []
 var allies: Array[CharacterBody2D] = []
 var nearby: CharacterBody2D
+var aimed_target: CharacterBody2D
 var feedback_time := 0.0
 var pending_actions: Array[StringName] = []
 var respawns: Dictionary = {}
@@ -56,6 +57,8 @@ func populate(actor: CharacterBody2D, overlay: Control, state: Dictionary = {}) 
 			break
 	hud.set_companion_count(allies.size())
 	player.action_requested.connect(pending_actions.append)
+	player.combat_aim_requested.connect(aim_combat)
+	player.combat_contact.connect(resolve_action.bind(true))
 	player.knocked_out.connect(recover_player)
 	player.fainted.connect(func() -> void: notify("기절했어요. 잠시 후 깨어납니다.", 4.0))
 	player.counter_hit.connect(assist_player)
@@ -75,6 +78,7 @@ func snapshot() -> Dictionary:
 	return {"allies": allies.map(func(actor): return actor.spawn_index), "respawns": respawns, "seen": seen, "mount": mount.spawn_index if is_instance_valid(mount) else -1}
 
 func assist_player(source: CharacterBody2D) -> void:
+	play_effect(player.position, &"hit", source.position.direction_to(player.position))
 	notify("%s의 %s! 체력 −2" % [source.title, "습격" if source.kind == &"tiger" else "반격"])
 	for ally in allies:
 		if not is_instance_valid(ally.task):
@@ -181,10 +185,11 @@ func available_interaction() -> Dictionary:
 			"anchor": resident.position - Vector2(0, 47), "actor": resident}
 	return {}
 
-func play_effect(at: Vector2, cue: StringName) -> void:
+func play_effect(at: Vector2, cue: StringName, direction := Vector2.ZERO) -> void:
 	var effect := Effect.new()
 	effect.position = at
 	effect.cue = cue
+	effect.direction = direction
 	add_child(effect)
 
 func closest(distance: float, residents_only: bool, include_horse := false) -> CharacterBody2D:
@@ -219,7 +224,12 @@ func dismount_horse() -> void:
 	mount = null
 	player.set_riding(false)
 
-func resolve_action(action: StringName) -> void:
+func aim_combat() -> void:
+	aimed_target = closest(REACH, false) if not player.inside else null
+	if is_instance_valid(aimed_target):
+		player.face_target(aimed_target.position)
+
+func resolve_action(action: StringName, committed := false) -> void:
 	if action == &"talk":
 		talk_or_interact()
 		return
@@ -232,13 +242,16 @@ func resolve_action(action: StringName) -> void:
 	if action == &"release":
 		release_ally()
 		return
-	var target := closest(REACH, false)
-	if not target:
+	var target := aimed_target if committed else closest(REACH, false)
+	if committed:
+		aimed_target = null
+	if not is_instance_valid(target) or target.ally_slot >= 0 or is_instance_valid(target.carrier) or player.position.distance_squared_to(target.position) >= REACH * REACH or not player.has_clear_route(target.position):
 		notify("대상에게 더 가까이 다가가세요.")
 		return
-	player.face_target(target.position)
+	if not committed:
+		player.face_target(target.position)
 	if not target.subdued:
-		play_effect(target.position, &"hit")
+		play_effect(target.position, &"hit", player.position.direction_to(target.position))
 		target.receive_hit(1.0 + player.power * 0.15)
 		notify("%s · 무력화! 물거나 먹을 수 있어요." % target.title if target.subdued else "%s · 남은 체력 %.1f" % [target.title, target.health])
 		return

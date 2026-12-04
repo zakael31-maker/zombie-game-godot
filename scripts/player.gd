@@ -6,7 +6,10 @@ signal knocked_out
 signal landing_blocked
 signal counter_hit(source: CharacterBody2D)
 signal action_requested(action: StringName)
+signal combat_aim_requested
+signal combat_contact(action: StringName)
 
+const CombatMotion = preload("res://scripts/combat_motion.gd")
 const Ui = preload("res://scripts/interface_art.gd")
 const Growth = preload("res://scripts/growth.gd")
 const Regions = preload("res://scripts/world_regions.gd")
@@ -30,6 +33,7 @@ var base_speed: float
 var mode: StringName = &"walk"
 var one_shot: StringName = &""
 var action_time := 0.0
+var pending_strike: StringName = &""
 var hurt_cooldown := 0.0
 var recovery_time := 0.0
 var since_hit := 4.0
@@ -153,6 +157,9 @@ func land_at(point: Vector2) -> void:
 	rest_pose = 0
 	bed_rest = false
 	pending_mode = &""
+	pending_strike = &""
+	action_time = 0.0
+	avatar.hit_time = 0.0
 	collision_mask = 5
 	stats_changed.emit()
 
@@ -197,10 +204,12 @@ func perform_action(action: StringName) -> void:
 		&"attack", &"bite", &"eat":
 			if action_time > 0.0:
 				return
-			one_shot = &"attack" if action == &"attack" else &"eat"
+			one_shot = &"eat" if action == &"eat" else &"attack"
 			action_time = ACTION_DURATION[one_shot]
+			pending_strike = action
 			avatar.restart_clip()
-			action_requested.emit(action)
+			avatar.present(one_shot, Vector2.ZERO, 0.0)
+			combat_aim_requested.emit()
 
 func face_target(point: Vector2) -> void:
 	avatar.present(one_shot, position.direction_to(point), 0.0)
@@ -215,9 +224,11 @@ func try_receive_counter(source: CharacterBody2D) -> bool:
 	hurt_cooldown = 0.9
 	since_hit = 0.0
 	recovery_time = 0.0
+	avatar.react_to_hit(source.position.direction_to(position))
 	set_stats(health - 2, max_health, power, base_speed)
 	if health == 0:
 		action_time = 0.0
+		pending_strike = &""
 		faint_time = 4.0
 		velocity = Vector2.ZERO
 		fainted.emit()
@@ -270,6 +281,10 @@ func _physics_process(delta: float) -> void:
 		move_and_slide()
 		avatar.present(one_shot, Vector2.ZERO, delta)
 		action_time = maxf(0.0, action_time - delta)
+		if pending_strike != &"" and ACTION_DURATION[one_shot] - action_time >= CombatMotion.CONTACT[one_shot]:
+			var strike := pending_strike
+			pending_strike = &""
+			combat_contact.emit(strike)
 		return
 	if movement != Vector2.ZERO and mode == &"rest":
 		mode = &"walk"

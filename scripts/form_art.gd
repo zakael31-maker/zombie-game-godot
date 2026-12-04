@@ -30,11 +30,11 @@ static func pose(kind: StringName, phase: float, moving: bool, galloping := fals
 		return WOLF_RUN[step]
 	return GALLOP[step] if galloping else TROT[step]
 
-static func draw_on(canvas: CanvasItem, kind: StringName, phase: float, moving: bool, galloping := false) -> void:
+static func draw_on(canvas: CanvasItem, kind: StringName, phase: float, moving: bool, galloping := false, tint := Color.WHITE) -> void:
 	var art := frame_texture(kind, pose(kind, phase, moving, galloping))
 	var size := 68.0 if kind == &"bat" else 80.0
 	var y := -62.0 if kind == &"bat" else -size * (178.0 / CELL)
-	canvas.draw_texture_rect(art, Rect2(-size * 0.5, y, size, size), false)
+	canvas.draw_texture_rect(art, Rect2(-size * 0.5, y, size, size), false, tint)
 
 # Facing indices follow the rider sheet: south, southwest, west, northwest,
 # north, northeast, east, southeast.

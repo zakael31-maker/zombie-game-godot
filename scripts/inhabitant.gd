@@ -1,5 +1,6 @@
 extends CharacterBody2D
 
+const CombatMotion = preload("res://scripts/combat_motion.gd")
 const FormArt = preload("res://scripts/form_art.gd")
 const ART := preload("res://art/characters/inhabitants.png")
 const ART_ORDER := [&"hare", &"deer", &"fox", &"frog", &"boar", &"sheep", &"mira", &"oren", &"elara", &"rowan"]
@@ -99,6 +100,10 @@ var hit_time := 0.0
 var impact := Vector2.ZERO
 var facing := 1.0
 var avoidance := 0.0
+var detour_side := 1.0
+var stride_speed := 0.0
+var rest_time := 0.0
+var turn_time := 0.0
 var rng := RandomNumberGenerator.new()
 
 func configure(species: StringName, at: Vector2, actor: CharacterBody2D, seed_value: int) -> void:
@@ -171,10 +176,11 @@ func begin_conversation() -> void:
 		facing = signf(player.position.x - position.x)
 	queue_redraw()
 
-func receive_hit(amount: float) -> void:
+func receive_hit(amount: float, attacker: Node2D = null) -> void:
 	conversation_time = 0.0
-	hit_time = 0.22
-	impact = player.position.direction_to(position)
+	hit_time = CombatMotion.RECOIL_TIME
+	var source := attacker if is_instance_valid(attacker) else player
+	impact = source.position.direction_to(position)
 	health = maxf(0.0, health - amount)
 	alert = true
 	subdued = health == 0
@@ -219,10 +225,10 @@ func task_goal(delta: float) -> Vector2:
 		return position
 	if position.distance_to(task.position) < 21.0 and has_route_to(task.position):
 		if fetching and not is_instance_valid(task.carrier):
-			task.receive_hit(task.health)
+			task.receive_hit(task.health, self)
 			task.carrier = self
 		elif not fetching and retaliation <= 0.0:
-			task.receive_hit(1)
+			task.receive_hit(1, self)
 			retaliation = 0.75
 		return position
 	return task.position
@@ -300,7 +306,10 @@ func _physics_process(delta: float) -> void:
 	var direction := Vector2.ZERO
 	var pace := speed
 	var pursuing := hunt_player(distance, delta)
-	var scared := kind != &"tiger" and ally_slot < 0 and not is_resident() and distance < (38.0 if player.mode == &"crawl" else 79.0)
+	var scare_range := 38.0 if player.mode == &"crawl" else 79.0
+	if startled:
+		scare_range += 22.0
+	var scared := kind != &"tiger" and ally_slot < 0 and not is_resident() and distance < scare_range
 	if kind in [&"hare", &"snow_hare"] and scared and not startled:
 		startle_time = 0.37
 	startled = scared
@@ -314,6 +323,7 @@ func _physics_process(delta: float) -> void:
 		var target := player.position - heading * distance_back + heading.orthogonal() * side * 19.0
 		if distance > 300.0:
 			position = player.position
+			velocity = Vector2.ZERO
 			reset_physics_interpolation()
 		if position.distance_to(target) > 14.0:
 			direction = position.direction_to(target)
@@ -339,28 +349,58 @@ func _physics_process(delta: float) -> void:
 		if decision_timer <= 0.0:
 			goal = home + Vector2.from_angle(rng.randf_range(0.0, TAU)) * rng.randf_range(15.0, 63.0)
 			decision_timer = rng.randf_range(2.0, 4.5)
-		if position.distance_to(goal) > 5.0 and goal != Vector2.ZERO:
+		var remaining := position.distance_to(goal)
+		if remaining > 5.0 and goal != Vector2.ZERO:
 			direction = position.direction_to(goal)
-			pace *= 0.53
-	if not direction.is_zero_approx():
-		if test_move(transform, direction * 17.0):
-			avoidance = 0.85 if avoidance <= 0.0 else avoidance
-		if avoidance > 0.0:
-			var turn := 0.85 if (get_instance_id() % 2) == 0 else -0.85
-			direction = direction.rotated(turn)
-			avoidance = maxf(0.0, avoidance - delta)
-	velocity = direction * pace
+			pace = minf(pace * 0.53, remaining * 4.0)
+	var moving_toward := steer(direction, delta)
+	var braking := moving_toward.is_zero_approx()
+	velocity = velocity.move_toward(moving_toward * pace, (600.0 if braking else 460.0) * delta)
+	if braking and kind == &"tiger" and (strike_windup > 0.0 or strike_animation > 0.0):
+		velocity = Vector2.ZERO
 	move_and_slide()
-	var motion := get_real_velocity()
-	if absf(motion.x) > 4.0:
-		facing = signf(motion.x)
-	moving = motion.length_squared() > 4.0
-	var cadence: float = FAUNA_CADENCE.get(kind, 0.29 if kind == &"hare" else 0.23)
-	var rate := motion.length() * cadence
-	if regional or kind in FAUNA_ORDER:
-		rate = minf(rate, 28.0)
-	stride = fposmod(stride + rate * delta, TAU) if moving else 0.0
+	update_stride(get_real_velocity(), direction, delta)
 	queue_redraw()
+
+func steer(direction: Vector2, delta: float) -> Vector2:
+	avoidance = maxf(0.0, avoidance - delta)
+	if direction.is_zero_approx():
+		return direction
+	var probe := 16.0
+	if avoidance <= 0.0 and not test_move(transform, direction * probe):
+		return direction
+	# Hold a clear detour briefly so a slide along a wall cannot flip the sprite every tick.
+	var side := detour_side if avoidance > 0.0 else (1.0 if direction.cross(velocity) >= 0.0 else -1.0)
+	for turn: float in [side * 0.95, side * 1.45, -side * 0.95, -side * 1.45]:
+		var candidate := direction.rotated(turn)
+		if not test_move(transform, candidate * probe):
+			detour_side = signf(turn)
+			if avoidance <= 0.0:
+				avoidance = 0.26
+			return candidate
+	return direction if not test_move(transform, direction * probe) else Vector2.ZERO
+
+func update_stride(motion: Vector2, intended: Vector2, delta: float) -> void:
+	var actual_speed := motion.length()
+	stride_speed = move_toward(stride_speed, actual_speed, 460.0 * delta)
+	var horizontal := motion.x
+	var clear_turn := absf(horizontal) > maxf(8.0, actual_speed * 0.32) and intended.x * horizontal > 0.0
+	if clear_turn and signf(horizontal) != facing:
+		turn_time += delta
+		if turn_time >= 0.075:
+			facing = signf(horizontal)
+			turn_time = 0.0
+	else:
+		turn_time = 0.0
+	moving = stride_speed > (4.0 if moving else 8.0)
+	if moving:
+		rest_time = 0.0
+		var cadence: float = FAUNA_CADENCE.get(kind, 0.29 if kind == &"hare" else 0.23)
+		stride = fposmod(stride + minf(stride_speed * cadence, 28.0) * delta, TAU)
+	else:
+		rest_time += delta
+		if rest_time >= 0.16:
+			stride = 0.0
 
 func _draw() -> void:
 	if ridden:
@@ -376,15 +416,16 @@ func _draw() -> void:
 		current_art = resident_frames[kind][hop_frame % 2]
 	elif moving_fauna:
 		current_art = fauna_frames[kind][0 if hop_frame in [0, 3] else 1]
-	var bob: float = [0.0, -3.0, -6.0, -2.0][hop_frame] if hopping else -roundf(absf(sin(stride)) * (1.0 if walking_resident else 2.0))
+	var hop_lift := (1.0 - cos(stride)) * 0.5
+	var bob := -hop_lift * 5.5 if hopping else (-absf(sin(stride)) * 0.9 if moving else 0.0)
 	if regional and moving and not subdued:
 		current_art = regional_frames[kind][1 if hop_frame in [1, 2] else 0]
 		if kind in [&"snow_hare", &"macaque"]:
-			bob = [0.0, -3.0, -6.0, -2.0][hop_frame]
+			bob = -hop_lift * 5.0
 		elif kind == &"scorpion":
 			bob = 0.0
 	if moving_fauna:
-		bob = [0.0, -4.0, -5.0, -1.0][hop_frame] if kind == &"frog" else -roundf(absf(sin(stride)) * 1.0)
+		bob = -hop_lift * 4.0 if kind == &"frog" else -absf(sin(stride)) * 0.9
 	draw_set_transform(Vector2(0, 2), 0, Vector2(1.0, 0.35))
 	draw_circle(Vector2.ZERO, 12.0, Color("#18282791"))
 	if marked:
@@ -397,19 +438,20 @@ func _draw() -> void:
 		draw_arc(Vector2.ZERO, TIGER_STRIKE_RADIUS, 0, TAU, 32, Color("#ffd091"), 1.25, true)
 		if elapsed > 0.03:
 			draw_arc(Vector2.ZERO, TIGER_STRIKE_RADIUS, -PI * 0.5, -PI * 0.5 + TAU * elapsed, 24, Color("#f27455"), 3.0, true)
-	var recoil := impact * (sin(hit_time / 0.22 * PI) * 6.0)
+	var hit := CombatMotion.recoil_weight(hit_time)
+	var recoil := impact * (hit * 5.5)
 	var posture := 0.71 if subdued else 1.0
 	if strike_windup > 0.0:
 		posture = 0.84
 	elif strike_animation > 0.0:
 		current_art = regional_frames[kind][1]
 		recoil += position.direction_to(strike_point) * sin(strike_animation / TIGER_ANIMATION * PI) * 14.0
-	draw_set_transform(Vector2(0, bob + (6.0 if subdued else 0.0)) + recoil, 0, Vector2(facing, posture))
+	draw_set_transform(Vector2(0, bob + (6.0 if subdued else 0.0)) + recoil, impact.x * hit * 0.075, Vector2(facing, posture * (1.0 - 0.12 * hit)))
 	var tint: Color = [Color("#bad4a9"), Color("#c8aedf"), Color("#c2d4e0")][player.member.race] if ally_slot >= 0 else Color.WHITE
 	if hit_time > 0.0:
-		tint = tint.lerp(Color("#ff997c"), hit_time / 0.22 * 0.64)
+		tint = tint.lerp(CombatMotion.HIT_TINT, hit * 0.67)
 	if kind == &"horse":
-		FormArt.draw_on(self, &"horse", stride, moving, startled)
+		FormArt.draw_on(self, &"horse", stride, moving, startled, tint)
 	else:
 		var size := 60.0 if kind == &"tiger" else 48.0
 		draw_texture_rect(current_art, Rect2(-size * 0.5, -size * 88.0 / CELL, size, size), false, tint)

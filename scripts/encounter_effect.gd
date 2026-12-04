@@ -8,6 +8,7 @@ const AUDIO := {
 const COLORS := {&"hit": Color("#ffe0a2"), &"join": Color("#d8ffc2"), &"meal": Color("#f7c28d")}
 
 var cue: StringName
+var direction := Vector2.ZERO
 var elapsed := 0.0
 var duration := 0.42
 
@@ -35,9 +36,16 @@ func _draw() -> void:
 	var color: Color = COLORS[cue]
 	color.a = 1.0 - phase
 	if cue == &"hit":
+		var center := Vector2(0, -18)
+		var aim := direction.angle() if not direction.is_zero_approx() else -PI * 0.5
+		var length := lerpf(0.0, 12.0, ease(phase, 0.45))
 		for index in 5:
-			var ray := Vector2.from_angle(index * TAU / 5.0 + 0.35)
-			draw_line(Vector2(0, -18) + ray * (5.0 + phase * 12.0), Vector2(0, -18) + ray * (11.0 + phase * 17.0), color, 2)
+			var ray := Vector2.from_angle(aim + (index - 2) * 0.46)
+			var start := center + ray * (3.0 + length)
+			draw_line(start, start + ray * lerpf(8.0, 1.0, phase), color, 2.0 if index == 2 else 1.3, true)
+		if phase < 0.27:
+			draw_circle(center, lerpf(3.6, 1.0, phase / 0.27), color)
+
 	else:
 		draw_set_transform(Vector2(0, 3), 0, Vector2(1.0, 0.4))
 		draw_arc(Vector2.ZERO, 11.0 + phase * 26.0, 0.0, TAU, 32, color, 2, true)
