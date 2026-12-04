@@ -212,8 +212,8 @@ func update_stats() -> void:
 	power_text.text = "힘 %d" % player.power
 	speed_text.text = "속도 %.0f" % player.movement_speed()
 	allies_text.text = "동료 %d/%d" % [companion_count, player.companion_limit()]
-	actions[&"rest"].text = ["휴식", "앉기", "엎드리기", "눕기"][player.rest_pose]
-	actions[&"rest"].icon = Ui.icon([&"rest", &"rest", &"crawl", &"sleep"][player.rest_pose])
+	actions[&"rest"].text = ["휴식", "엎드리기", "눕기", "일어서기"][player.rest_pose]
+	actions[&"rest"].icon = Ui.icon([&"rest", &"crawl", &"sleep", &"rest"][player.rest_pose])
 	actions[&"crawl"].text = ["기어가기", "박쥐", "늑대"][player.member.race]
 	actions[&"crawl"].icon = Ui.icon([&"crawl", &"bat", &"wolf"][player.member.race])
 	for action: StringName in [&"run", &"crawl", &"rest"]:

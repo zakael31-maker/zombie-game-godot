@@ -4,12 +4,20 @@ const FormArt = preload("res://scripts/form_art.gd")
 const RosterArt = preload("res://scripts/roster_art.gd")
 const Sheets = preload("res://scripts/sprite_library.gd")
 const TURN_MARGIN := PI / 8.0 + PI / 36.0
+const REST_ART := preload("res://art/characters/rest_poses.png")
+const REST_CELL := 128
+const REST_IDS := RosterArt.IDS + ["rot", "lilith"]
 const GAITS := [&"walk", &"run", &"crawl"]
 
 var member: Dictionary
 var traits: Array[StringName] = []
 var form: StringName = &""
 var rest_pose := 0
+var rest_offset := Vector2.ZERO
+var fainted := false
+var displayed_rest := 0
+var rest_time := 0.0
+var rest_column := -1
 var mounted := false
 var gesture_time := 0.0
 var previous_gesture: StringName = &""
@@ -37,6 +45,7 @@ func configure(profile: Dictionary) -> void:
 func load_member_art() -> void:
 	if not member.is_empty():
 		sprite.sprite_frames = Sheets.get_frames(member.id)
+		rest_column = REST_IDS.find(member.id)
 		body_posture = 1.0
 		gait_phase = 0.0
 		gait_pause = 1.0
@@ -50,6 +59,11 @@ func present(action: StringName, direction: Vector2, delta: float, pace := 1.0) 
 		if facing not in [0, 4]:
 			heading = -1.0 if facing in [1, 2, 3] else 1.0
 	motion_action = action
+	var next_rest := rest_pose if action == &"rest" and form == &"" and rest_column >= 0 else 0
+	if displayed_rest != next_rest:
+		displayed_rest = next_rest
+		rest_time = 0.0
+	rest_time = fposmod(rest_time + delta, 60.0)
 	var seated := mounted and action in GAITS
 	var chosen := &"idle" if seated else action
 	var clip := Sheets.key(chosen, facing)
@@ -60,7 +74,7 @@ func present(action: StringName, direction: Vector2, delta: float, pace := 1.0) 
 		if not sprite.sprite_frames.has_animation(clip):
 			clip = Sheets.key(&"idle", facing)
 	using_sheet = sprite.sprite_frames != null and sprite.sprite_frames.has_animation(clip)
-	sprite.visible = using_sheet and form == &""
+	sprite.visible = using_sheet and form == &"" and displayed_rest == 0
 	var dressed := using_sheet and sprite.sprite_frames.has_meta(clip)
 	sprite.flip_h = dressed and RosterArt.mirrored(facing)
 	if action != previous_gesture:
@@ -71,7 +85,7 @@ func present(action: StringName, direction: Vector2, delta: float, pace := 1.0) 
 	if (action == &"attack" or action == &"eat") and gesture_time < 0.25:
 		lunge = Vector2.DOWN.rotated(facing * PI / 4.0) * sin(gesture_time / 0.25 * PI) * 5.0
 	var posture := 0.81 if mounted else 1.0
-	if rest_pose > 0 and (dressed or not has_action_clip):
+	if displayed_rest == 0 and rest_pose > 0 and action == &"rest" and (dressed or not has_action_clip):
 		posture = [1.0, 0.86, 0.72, 0.62][rest_pose]
 	elif action == &"crawl" and (dressed or not has_action_clip):
 		posture = 0.72
@@ -121,6 +135,9 @@ func _draw() -> void:
 	if form != &"":
 		draw_form()
 		return
+	if displayed_rest > 0:
+		draw_rest()
+		return
 	if mounted:
 		FormArt.draw_mount(self, facing, animal_phase, motion_action in GAITS, motion_action == &"run")
 		draw_set_transform(saddle)
@@ -155,6 +172,30 @@ func _draw() -> void:
 	draw_circle(Vector2(-3, -6), 1.8, ink, true, -1, true)
 	draw_circle(Vector2(7, -6), 1.8, ink, true, -1, true)
 	draw_arc(Vector2(2, -2), 3, 0, PI, 12, ink, 1.2, true)
+
+func draw_rest() -> void:
+	var horizontal := displayed_rest >= 2
+	var settling := 1.0 - smoothstep(0.0, 0.20, rest_time)
+	var breath := (1.0 - cos(rest_time * TAU / 2.5)) * 0.5
+	var anchor := rest_offset
+	draw_set_transform(anchor, 0.0, Vector2(1.0, 0.36))
+	draw_circle(Vector2.ZERO, 23.0 if horizontal else 13.0, Color("#18242173"))
+	var raised := settling * (3.5 if horizontal else 5.0)
+	draw_set_transform(anchor + Vector2(0, -raised), settling * 0.09 * heading,
+		Vector2(heading, 1.0 + breath * (0.055 if horizontal else 0.035)))
+	var source := Rect2(rest_column * REST_CELL, (displayed_rest - 1) * REST_CELL,
+		REST_CELL, REST_CELL)
+	draw_texture_rect_region(REST_ART, Rect2(-32, -56, 64, 64), source)
+	var trait_offset := Vector2(8.0 * heading, 23.0) if horizontal else Vector2(0, 9.0)
+	draw_set_transform(anchor + trait_offset - Vector2(0, raised))
+	draw_traits()
+	draw_set_transform(anchor)
+	if displayed_rest == 3 and not fainted and rest_time >= 0.32:
+		var rise := fposmod(rest_time - 0.32, 1.8) / 1.8
+		var point := Vector2(13.0 * heading, -22.0) + Vector2(7.0 * heading, -12.0) * rise
+		var color := Color("#d5ddb6", (1.0 - rise) * 0.86)
+		draw_polyline(PackedVector2Array([point, point + Vector2(4, 0), point + Vector2(0, 4),
+			point + Vector2(4, 4)]), color, 1.1, true)
 
 func draw_traits() -> void:
 	if &"ears" in traits or &"antlers" in traits:

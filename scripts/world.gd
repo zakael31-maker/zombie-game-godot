@@ -138,7 +138,8 @@ func use_landmark(context: Dictionary) -> void:
 			interior = null
 			encounters.notify("건물 밖으로 나왔어요.")
 		&"sleep":
-			player.start_bed_rest()
+			var bed: Rect2 = interior.profile.bed
+			player.start_bed_rest(interior.position + bed.get_center() + Vector2(0, 8))
 			encounters.notify("침대에 누우면 체력이 더 빨리 회복돼요.")
 		&"read":
 			encounters.notify(context.message, 5.0)

@@ -37,6 +37,7 @@ var faint_time := 0.0
 var last_grounded := Vector2.ZERO
 var pending_mode: StringName = &""
 var rest_pose := 0
+var bed_anchor := Vector2.ZERO
 var inside := false
 var room_name := ""
 var riding := false
@@ -80,7 +81,8 @@ func set_riding(mounted: bool) -> void:
 	rest_pose = 0
 	stats_changed.emit()
 
-func start_bed_rest() -> void:
+func start_bed_rest(anchor: Vector2) -> void:
+	bed_anchor = anchor
 	mode = &"rest"
 	rest_pose = 3
 	bed_rest = true
@@ -224,10 +226,12 @@ func try_receive_counter(source: CharacterBody2D) -> bool:
 	return true
 
 func _physics_process(delta: float) -> void:
+	avatar.fainted = faint_time > 0.0
 	if faint_time > 0.0:
 		faint_time = maxf(0.0, faint_time - delta)
 		avatar.form = &""
 		avatar.rest_pose = 3
+		avatar.rest_offset = Vector2.ZERO
 		avatar.present(&"rest", Vector2.ZERO, delta)
 		if faint_time == 0.0:
 			knocked_out.emit()
@@ -243,6 +247,7 @@ func _physics_process(delta: float) -> void:
 	avatar.form = form()
 	avatar.mounted = riding
 	avatar.rest_pose = rest_pose
+	avatar.rest_offset = bed_anchor - position if bed_rest else Vector2.ZERO
 	collision_mask = 1 if form() == &"bat" else 5
 	if form() != &"bat":
 		last_grounded = position
