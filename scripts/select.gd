@@ -94,7 +94,8 @@ func make_button(value: String, minimum: Vector2, icon_key: StringName = &"") ->
 	button.text = value
 	button.icon = Ui.icon(icon_key)
 	button.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	button.add_theme_constant_override("icon_max_width", 24)
+	button.add_theme_constant_override("icon_max_width", 25)
+	button.add_theme_constant_override("h_separation", 8)
 	button.custom_minimum_size = minimum
 	button.add_theme_font_size_override("font_size", 19)
 	button.add_theme_color_override("font_color", INK)

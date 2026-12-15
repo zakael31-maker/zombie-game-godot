@@ -16,6 +16,8 @@ const Avatar = preload("res://scenes/avatar.tscn")
 const INK := Color("#ebedd4")
 const PANEL := Color("#1b302ceb")
 const EDGE := Color("#536951")
+const COMBAT_BUTTON_FILL := {&"attack": Color("#3b2927"), &"bite": Color("#332c42"), &"eat": Color("#3b3226")}
+const COMBAT_BUTTON_EDGE := {&"attack": Color("#b77969"), &"bite": Color("#9a84bb"), &"eat": Color("#b39661")}
 
 var stick := Joystick.new()
 var player: CharacterBody2D
@@ -162,6 +164,12 @@ func build_actions() -> void:
 	]
 	for entry: Array in controls:
 		var button := make_button(entry[1], true, entry[0])
+		if COMBAT_BUTTON_FILL.has(entry[0]):
+			var fill: Color = COMBAT_BUTTON_FILL[entry[0]]
+			var edge: Color = COMBAT_BUTTON_EDGE[entry[0]]
+			button.add_theme_stylebox_override("normal", Roster.panel(fill, 12, edge))
+			button.add_theme_stylebox_override("hover", Roster.panel(fill.lightened(0.13), 12, edge))
+			button.add_theme_stylebox_override("pressed", Roster.panel(fill.lightened(0.19), 12, edge.lightened(0.18)))
 		button.tooltip_text = entry[2]
 		safe.add_child(button)
 		place(button, Vector2(0, 1) if entry[0] == &"rest" else Vector2.ONE, entry[3])
@@ -373,8 +381,8 @@ func make_button(title: String, multitouch: bool, icon_key: StringName) -> Butto
 	button.text = title
 	button.icon = Ui.icon(icon_key)
 	button.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	button.add_theme_constant_override("icon_max_width", 23)
-	button.add_theme_constant_override("h_separation", 4)
+	button.add_theme_constant_override("icon_max_width", 25)
+	button.add_theme_constant_override("h_separation", 5)
 	button.add_theme_font_size_override("font_size", 15)
 	button.add_theme_color_override("font_color", INK)
 	button.add_theme_stylebox_override("normal", Roster.panel(PANEL, 12, EDGE))

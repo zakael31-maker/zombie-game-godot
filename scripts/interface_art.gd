@@ -3,11 +3,13 @@ extends RefCounted
 const THEME := preload("res://art/ui/korean_theme.tres")
 const FONT := preload("res://art/ui/NightkinHangul-Regular.otf")
 const SHEET := preload("res://art/ui/actions.png")
-const CELL := 24
+const CELL := 32
+const COLUMNS := 8
 const ICONS := [
 	&"attack", &"bite", &"eat", &"talk", &"run", &"crawl", &"rest", &"bat",
 	&"wolf", &"enter", &"sleep", &"read", &"mount", &"journal", &"close", &"fetch",
 	&"release", &"save", &"characters", &"heart", &"power", &"speed", &"allies", &"leave",
+	&"dismount",
 ]
 const LABELS := {
 	&"attack": "공격", &"bite": "물기", &"eat": "먹기", &"talk": "대화",
@@ -22,15 +24,13 @@ const TRAITS := {
 static var atlas_icons: Dictionary = {}
 
 static func icon(key: StringName) -> AtlasTexture:
-	if key == &"dismount":
-		key = &"leave"
 	if not atlas_icons.has(key):
 		var index := ICONS.find(key)
 		if index < 0:
 			return null
 		var entry := AtlasTexture.new()
 		entry.atlas = SHEET
-		entry.region = Rect2(Vector2(index % 8, floori(index / 8.0)) * CELL, Vector2.ONE * CELL)
+		entry.region = Rect2(Vector2i(index % COLUMNS, index / COLUMNS) * CELL, Vector2i.ONE * CELL)
 		entry.filter_clip = true
 		atlas_icons[key] = entry
 	return atlas_icons[key]
