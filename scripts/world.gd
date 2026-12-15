@@ -82,8 +82,6 @@ func _physics_process(delta: float) -> void:
 		if player.test_move(player.transform, Vector2.ZERO, null, 0.08, true):
 			player.land_at(interior.position + interior.entry() if player.inside else Regions.SPAWN)
 			player.get_node("Camera2D").reset_smoothing()
-	if hud.journal.visible:
-		update_journal()
 	logbook.time = fposmod(logbook.time + delta, Log.DAY)
 	if not player.inside and logbook.reveal(player.position):
 		hud.minimap.explored = logbook.explored
@@ -200,9 +198,11 @@ func save_progress(show_status := false) -> void:
 		"player": player.snapshot(), "encounters": encounters.snapshot(),
 		"clock": logbook.time, "explored": logbook.explored, "explored_grid": Log.GRID,
 	}
-	if player.inside and is_instance_valid(interior):
+	if player.inside and player.faint_time == 0.0 and is_instance_valid(interior):
 		state["room"] = {"site": site_id, "position": player.position - interior.position}
 	var result := SaveData.store_run(state)
+	if show_status:
+		hud.show_save_result(result == OK)
 	if result != OK:
 		push_warning("Save failed: %s" % error_string(result))
 		encounters.notify("진행 상황을 저장하지 못했어요.")
@@ -212,17 +212,17 @@ func save_progress(show_status := false) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
 		save_progress()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and is_node_ready():
+		hud.toggle_journal()
 
 func return_to_select() -> void:
+	hud.set_journal_open(false)
 	save_progress()
 	get_tree().change_scene_to_file("res://scenes/select.tscn")
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
-		if hud.journal.visible:
-			hud.toggle_journal()
-		else:
-			return_to_select()
+		hud.toggle_journal()
 		return
 	if event.is_action_pressed("journal"):
 		hud.toggle_journal()

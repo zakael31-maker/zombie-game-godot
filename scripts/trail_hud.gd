@@ -37,10 +37,14 @@ var desktop_hints: Panel
 var encounter_message: Label
 var companion_count := 0
 var clock := ""
+var journal_shade: ColorRect
 var journal: Panel
 var journal_text: RichTextLabel
+var journal_close: Button
+var journal_save: Button
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	theme = Ui.THEME
 	safe = Control.new()
 	safe.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -233,6 +237,12 @@ func build_journal() -> void:
 	safe.add_child(journal_button)
 	place(journal_button, Vector2(0.5, 0), Rect2(-69, 70, 138, 40))
 	journal_button.pressed.connect(toggle_journal)
+	journal_shade = ColorRect.new()
+	journal_shade.color = Color("#101918a5")
+	journal_shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(journal_shade)
+	journal_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	journal_shade.hide()
 	journal = make_panel(self, Vector2(0.5, 0.5), Rect2(-220, -173, 440, 346))
 	journal.mouse_filter = Control.MOUSE_FILTER_STOP
 	var title := make_label(journal, Vector2.ZERO, Rect2(20, 12, 344, 28), 22)
@@ -242,24 +252,66 @@ func build_journal() -> void:
 	journal_text.add_theme_font_size_override("normal_font_size", 16)
 	journal.add_child(journal_text)
 	place(journal_text, Vector2.ZERO, Rect2(20, 52, 400, 226))
-	var close := make_button("닫기", false, &"close")
-	journal.add_child(close)
-	place(close, Vector2.ZERO, Rect2(349, 11, 72, 35))
-	close.pressed.connect(journal.hide)
+	journal_close = make_button("닫기", false, &"close")
+	journal.add_child(journal_close)
+	place(journal_close, Vector2.ZERO, Rect2(349, 11, 72, 35))
+	journal_close.pressed.connect(set_journal_open.bind(false))
+	var characters := make_button("캐릭터", false, &"characters")
+	journal.add_child(characters)
+	place(characters, Vector2.ZERO, Rect2(246, 11, 95, 35))
+	characters.pressed.connect(leave_journal_for_select)
 	for entry: Array in [[&"fetch", "먹잇감 찾기", 20], [&"release", "동료 놓아주기", 157], [&"save", "저장", 294]]:
 		var button := make_button(entry[1], false, entry[0])
 		journal.add_child(button)
 		place(button, Vector2.ZERO, Rect2(entry[2], 290, 126, 38))
 		if entry[0] == &"save":
+			journal_save = button
 			button.pressed.connect(func() -> void: save_requested.emit())
 		else:
-			button.pressed.connect(send_action.bind(entry[0]))
+			button.pressed.connect(send_journal_action.bind(entry[0]))
 	journal.hide()
 
 func toggle_journal() -> void:
-	journal.visible = not journal.visible
-	if journal.visible:
+	set_journal_open(not journal.visible)
+
+func set_journal_open(value: bool) -> void:
+	if journal.visible == value:
+		return
+	journal.visible = value
+	journal_shade.visible = value
+	safe.process_mode = Node.PROCESS_MODE_DISABLED if value else Node.PROCESS_MODE_INHERIT
+	stick.reset_touch()
+	get_tree().paused = value
+	if value:
+		journal_save.text = "저장"
 		journal_opened.emit()
+		journal_close.grab_focus()
+
+func show_save_result(success: bool) -> void:
+	if journal.visible:
+		journal_save.text = "저장 완료" if success else "저장 실패"
+
+func send_journal_action(action: StringName) -> void:
+	set_journal_open(false)
+	send_action(action)
+
+func leave_journal_for_select() -> void:
+	set_journal_open(false)
+	exit_requested.emit()
+
+func _exit_tree() -> void:
+	if is_instance_valid(journal) and journal.visible:
+		get_tree().paused = false
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not journal.visible:
+		return
+	if event.is_action_pressed("journal") or event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		set_journal_open(false)
+	elif event.is_action_pressed("save_game"):
+		get_viewport().set_input_as_handled()
+		save_requested.emit()
 
 func update_journal(eaten: Dictionary, traits: Array, seen: Dictionary, allies: Array) -> void:
 	var names := PackedStringArray()

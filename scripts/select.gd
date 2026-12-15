@@ -4,7 +4,8 @@ const Ui = preload("res://scripts/interface_art.gd")
 const Roster = preload("res://scripts/roster.gd")
 const SaveData = preload("res://scripts/run_save.gd")
 const Avatar = preload("res://scenes/avatar.tscn")
-const World = preload("res://scenes/world.tscn")
+const WORLD_PATH := "res://scenes/world.tscn"
+const TITLE_ART := preload("res://art/ui/title_forest.webp")
 const INK := Color("#e8f1dc")
 const MINT := Color("#bde397")
 
@@ -17,9 +18,26 @@ var race := -1
 var featured_tab: Button
 var selected := 0
 var saved: Dictionary
+var resume: Button
+var loading_layer: ColorRect
+var loading_bar: ProgressBar
+var loading_label: Label
+var opening_profile: Dictionary
 
 func _ready() -> void:
 	theme = Ui.THEME
+	var backdrop := TextureRect.new()
+	backdrop.texture = TITLE_ART
+	backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(backdrop)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var shade := ColorRect.new()
+	shade.color = Color("#10191755")
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var frame := CenterContainer.new()
 	add_child(frame)
 	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -27,8 +45,8 @@ func _ready() -> void:
 	layout.custom_minimum_size.x = 820
 	layout.add_theme_constant_override("separation", 14)
 	frame.add_child(layout)
-	layout.add_child(make_label("밤의 작은 친구들", 17, MINT))
-	layout.add_child(make_label("누구와 모험을 떠날까요?", 42, INK))
+	layout.add_child(make_label("밤의 작은 친구들", 43, INK))
+	layout.add_child(make_label("캐릭터 선택", 17, MINT))
 	var tabs := HBoxContainer.new()
 	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
 	tabs.add_theme_constant_override("separation", 10)
@@ -52,11 +70,16 @@ func _ready() -> void:
 	saved = SaveData.load_run()
 	if not saved.is_empty():
 		var previous := Roster.by_id(str(saved.player.get("id", "")))
-		var resume := make_button("%s 이어하기" % previous.name, Vector2(350, 48), &"save")
+		resume = make_button("%s 이어하기" % previous.name, Vector2(350, 48), &"save")
 		resume.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		layout.add_child(resume)
 		resume.pressed.connect(func() -> void: _open_world.call_deferred(previous))
 	show_race(-1)
+	build_loading_layer()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and is_node_ready() and opening_profile.is_empty():
+		get_tree().quit()
 
 func make_label(value: String, font_size: int, color: Color) -> Label:
 	var label := Label.new()
@@ -145,14 +168,66 @@ func enter_world() -> void:
 	# Defer swapping scenes because a button is still dispatching its signal.
 	_open_world.call_deferred(Roster.get_member(selected))
 
+func build_loading_layer() -> void:
+	loading_layer = ColorRect.new()
+	loading_layer.color = Color("#111f1de8")
+	add_child(loading_layer)
+	loading_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	loading_layer.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var stack := VBoxContainer.new()
+	stack.custom_minimum_size.x = 320
+	stack.add_theme_constant_override("separation", 18)
+	center.add_child(stack)
+	loading_label = make_label("모험을 준비하는 중", 24, INK)
+	stack.add_child(loading_label)
+	loading_bar = ProgressBar.new()
+	loading_bar.show_percentage = false
+	loading_bar.custom_minimum_size.y = 12
+	loading_bar.max_value = 1.0
+	loading_bar.add_theme_stylebox_override("background", Roster.panel(Color("#253934"), 5, Color("#485d51")))
+	loading_bar.add_theme_stylebox_override("fill", Roster.panel(MINT, 5, MINT))
+	stack.add_child(loading_bar)
+	loading_layer.hide()
+
 func _open_world(profile: Dictionary) -> void:
-	if not is_inside_tree():
+	if not is_inside_tree() or not opening_profile.is_empty():
 		return
-	var tree := get_tree()
-	var world := World.instantiate()
-	world.member = profile
+	opening_profile = profile
+	launch.disabled = true
+	if is_instance_valid(resume):
+		resume.disabled = true
+	loading_label.text = "%s와 모험을 준비하는 중" % profile.name
+	loading_bar.value = 0.0
+	loading_layer.show()
+	# Draw the loading screen before reading resources and building the outdoor map.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var scene := load(WORLD_PATH) as PackedScene
+	if not scene:
+		show_load_error()
+		return
+	loading_bar.value = 0.5
+	await get_tree().process_frame
+	var world := scene.instantiate()
+	world.member = opening_profile
 	world.restore = saved
 	world.persist = true
+	loading_bar.value = 0.75
+	await get_tree().process_frame
+	swap_world(world)
+
+func show_load_error() -> void:
+	opening_profile.clear()
+	loading_layer.hide()
+	launch.disabled = false
+	launch.text = "불러오지 못했어요 · 다시 시도"
+	if is_instance_valid(resume):
+		resume.disabled = false
+
+func swap_world(world: Node) -> void:
+	var tree := get_tree()
 	tree.root.add_child(world)
 	tree.current_scene = world
 	tree.root.remove_child(self)

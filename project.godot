@@ -2,6 +2,8 @@ config_version=5
 
 [application]
 config/name="Little Nightkin"
+config/icon="res://art/ui/launcher.png"
+config/quit_on_go_back=false
 run/main_scene="res://scenes/select.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
 
